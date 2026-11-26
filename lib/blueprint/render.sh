@@ -440,7 +440,8 @@ render_divider() {
 # Render known consumer targets as a column table.
 # Args: package_version path1 ver1 [path2 ver2 ...]
 # Writes to stderr (picker UI).
-# Columns: # | Name (status icon prefixed, colored) | Path | Version
+# Columns: # | Name (status icon prefixed, colored) | Profile | Version
+# Path is omitted here — shown after pick / in detail views.
 render_targets_table() {
   local pkg_ver="${1:-}"
   shift || true
@@ -456,24 +457,17 @@ render_targets_table() {
 
   local n=${#paths[@]}
   local width="${BP_TERM_WIDTH:-80}"
-  if [[ "$width" -lt 64 ]]; then width=64; fi
-  if [[ "$width" -gt 100 ]]; then width=100; fi
+  if [[ "$width" -lt 56 ]]; then width=56; fi
+  if [[ "$width" -gt 88 ]]; then width=88; fi
 
-  # Ratios of remaining width after # + Version: Name ~45%, Path ~55%
+  # After # + Profile + Version: remaining width goes to Name.
   local col_num=3
+  local col_prof=12
   local col_ver=8
   local overhead=14
-  local rest=$((width - overhead - col_num - col_ver))
-  if [[ "$rest" -lt 28 ]]; then rest=28; fi
-  local col_name=$((rest * 45 / 100))
+  local col_name=$((width - overhead - col_num - col_prof - col_ver))
   if [[ "$col_name" -lt 18 ]]; then col_name=18; fi
-  if [[ "$col_name" -gt 28 ]]; then col_name=28; fi
-  local col_path=$((rest - col_name))
-  if [[ "$col_path" -lt 16 ]]; then
-    col_path=16
-    col_name=$((rest - col_path))
-    if [[ "$col_name" -lt 14 ]]; then col_name=14; fi
-  fi
+  if [[ "$col_name" -gt 36 ]]; then col_name=36; fi
 
   local fancy=0
   if [[ "${BP_IS_TTY:-0}" -eq 1 && "${BP_IS_CI:-0}" -eq 0 && "${BP_USE_COLOR:-0}" -eq 1 ]]; then
@@ -492,16 +486,16 @@ render_targets_table() {
     tj="+"; tj_l="+"; tj_r="+"; tj_t="+"; cross="+"
   fi
 
-  local seg_num seg_name seg_path seg_ver
+  local seg_num seg_name seg_prof seg_ver
   seg_num="$(term_repeat "$h" $((col_num + 2)))"
   seg_name="$(term_repeat "$h" $((col_name + 2)))"
-  seg_path="$(term_repeat "$h" $((col_path + 2)))"
+  seg_prof="$(term_repeat "$h" $((col_prof + 2)))"
   seg_ver="$(term_repeat "$h" $((col_ver + 2)))"
 
   local rule_top rule_mid rule_bot
-  rule_top="${tl}${seg_num}${tj}${seg_name}${tj}${seg_path}${tj}${seg_ver}${tr}"
-  rule_mid="${tj_l}${seg_num}${cross}${seg_name}${cross}${seg_path}${cross}${seg_ver}${tj_r}"
-  rule_bot="${bl}${seg_num}${tj_t}${seg_name}${tj_t}${seg_path}${tj_t}${seg_ver}${br}"
+  rule_top="${tl}${seg_num}${tj}${seg_name}${tj}${seg_prof}${tj}${seg_ver}${tr}"
+  rule_mid="${tj_l}${seg_num}${cross}${seg_name}${cross}${seg_prof}${cross}${seg_ver}${tj_r}"
+  rule_bot="${bl}${seg_num}${tj_t}${seg_name}${tj_t}${seg_prof}${tj_t}${seg_ver}${br}"
 
   printf '  %sKnown projects%s' "$(term_color bold)" "$(term_color reset)" >&2
   if [[ -n "$pkg_n" ]]; then
@@ -514,7 +508,7 @@ render_targets_table() {
   local c0 c1 c2 c3
   c0="$(term_pad "#" "$col_num" right)"
   c1="$(term_pad "Name" "$col_name")"
-  c2="$(term_pad "Path" "$col_path")"
+  c2="$(term_pad "Profile" "$col_prof")"
   c3="$(term_pad "Version" "$col_ver")"
   printf '  %s%s%s %s %s%s%s %s %s%s%s %s %s%s%s %s %s%s%s\n' \
     "$(term_color cyan)" "$v" "$(term_color reset)" "$c0" \
@@ -525,13 +519,19 @@ render_targets_table() {
 
   printf '  %s%s%s\n' "$(term_color cyan)" "$rule_mid" "$(term_color reset)" >&2
 
-  local i path disp name tv tv_n icon icon_slot icon_color conflict_n backup_n labeled outdated
+  local i path name tv tv_n profile icon icon_slot icon_color conflict_n backup_n labeled outdated
   for ((i = 0; i < n; i++)); do
     path="${paths[$i]}"
-    disp="$(term_home_path "$path")"
     name="$(basename "$path")"
     tv="${vers[$i]:-?}"
     tv_n="${tv#v}"
+    profile="none"
+    if command -v targets_profile_for_path >/dev/null 2>&1; then
+      profile="$(targets_profile_for_path "$path" 2>/dev/null || true)"
+    fi
+    if [[ -z "$profile" ]]; then
+      profile="none"
+    fi
     conflict_n=0
     backup_n=0
     outdated=0
@@ -585,7 +585,7 @@ render_targets_table() {
       fi
     fi
 
-    # Fixed 2-char icon slot keeps Name/Path/Version columns aligned.
+    # Fixed 2-char icon slot keeps Name/Profile/Version columns aligned.
     if [[ ${#icon} -eq 1 ]]; then
       icon_slot="${icon} "
     else
@@ -594,17 +594,21 @@ render_targets_table() {
     labeled="${icon_slot}${name}"
     c0="$(term_pad "$((i + 1))" "$col_num" right)"
     c1="$(term_pad "$labeled" "$col_name")"
-    c2="$(term_pad "$disp" "$col_path")"
+    c2="$(term_pad "$profile" "$col_prof")"
     c3="$(term_pad "v${tv_n}" "$col_ver")"
 
-    printf '  %s%s%s %s%s%s %s%s%s %s%s%s %s%s%s %s %s%s%s ' \
+    printf '  %s%s%s %s%s%s %s%s%s %s%s%s %s%s%s ' \
       "$(term_color cyan)" "$v" "$(term_color reset)" \
       "$(term_color cyan)" "$c0" "$(term_color reset)" \
       "$(term_color cyan)" "$v" "$(term_color reset)" \
       "$(term_color "$icon_color")" "$c1" "$(term_color reset)" \
-      "$(term_color cyan)" "$v" "$(term_color reset)" \
-      "$c2" \
       "$(term_color cyan)" "$v" "$(term_color reset)" >&2
+    if [[ "$profile" == "none" ]]; then
+      printf '%s%s%s' "$(term_color dim)" "$c2" "$(term_color reset)" >&2
+    else
+      printf '%s' "$c2" >&2
+    fi
+    printf ' %s%s%s ' "$(term_color cyan)" "$v" "$(term_color reset)" >&2
     if [[ "$outdated" -eq 1 ]]; then
       printf '%s%s%s' "$(term_color red)" "$c3" "$(term_color reset)" >&2
     else
@@ -623,16 +627,19 @@ render_targets_table() {
   printf '\n' >&2
 }
 
-# Framed actions panel for target picker (add / rm / clean / q).
-# Writes to stderr.
+# Framed actions panel for target picker (add / cwd / rm / clean / q).
+# Writes to stderr. cwd uses the process working directory at call time.
 render_targets_actions() {
   local width="${1:-56}"
+  local cwd_disp
+  cwd_disp="$(term_home_path "$(pwd)")"
   if [[ "$width" -gt 64 ]]; then width=64; fi
   if [[ "$width" -lt 48 ]]; then width=48; fi
 
   render_panel_open "Actions" "$width" >&2
   render_panel_cmd_row "add" "" "Add new target project" "$width" "cyan" "left" >&2
-  render_panel_cmd_row "rm" "" "Remove a target" "$width" "yellow" "left" >&2
+  render_panel_cmd_row "cwd" "" "Use current directory (${cwd_disp})" "$width" "cyan" "left" >&2
+  render_panel_cmd_row "rm" "" "Remove targets (multi: 1,3 or 2-5)" "$width" "yellow" "left" >&2
   render_panel_cmd_row "clean" "" "Delete *.blueprint-backup.* on a target" "$width" "yellow" "left" >&2
   render_panel_cmd_row "q" "" "Quit" "$width" "cyan" "left" >&2
   render_panel_close "$width" >&2

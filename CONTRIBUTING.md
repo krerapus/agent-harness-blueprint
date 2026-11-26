@@ -35,7 +35,7 @@ Package orientation:
 
 Bump the CLI semver only in [`VERSION`](VERSION).
 
-Full local/dev workflow (sibling packs, isolated XDG, throwaway consumers, test scripts): [docs/local-development.md](docs/local-development.md).
+Full local/dev workflow (sibling packs, isolated XDG, throwaway consumers, test scripts): [docs/local-development.md](docs/local-development.md). Prefer `./blueprint dev up` then `install` / `standards` / `smoke`.
 
 ## How this repo works
 

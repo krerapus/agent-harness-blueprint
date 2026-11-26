@@ -23,6 +23,9 @@ Sibling repos: [assets-blueprint](https://github.com/krerapus/assets-blueprint) 
 | Document | Contents |
 |---|---|
 | [setup.md](setup.md) | Install CLI, first consumer project |
+| [install-depths.md](install-depths.md) | Depths (standards \| harness \| custom), components, filtered HARNESS |
+| [knowledge-management.md](knowledge-management.md) | Pointer → pack knowledge policy + skills |
+| [ideation/](ideation/) | Open drafts only (Research System) |
 | [quick-start.md](quick-start.md) | `/start` ritual in adopting projects |
 | [adoption-and-lineage.md](adoption-and-lineage.md) | Adoption checklist |
 | [harness-workflow.md](harness-workflow.md) | Step-by-step AI delivery loop |

@@ -4,6 +4,38 @@ How to run the Blueprint CLI from a git checkout in **dev mode** — sibling pac
 
 End-user install (Homebrew / Release): [setup.md](setup.md). Repo ownership: [architecture-split.md](architecture-split.md).
 
+## Quick start: `blueprint dev`
+
+Preferred entrypoint for local sandbox work (isolated `.tmp-dev/` under this package; does not touch `~/.cache/blueprint`):
+
+```bash
+cd /path/to/agent-harness-blueprint
+
+./blueprint dev up
+./blueprint dev install default --runtime cursor   # full install → .tmp-dev/consumer
+./blueprint dev standards --runtime cursor         # commands + rules only → .tmp-dev/standards
+./blueprint dev sync                               # re-project after editing sibling assets
+./blueprint dev doctor
+./blueprint dev smoke                              # ./tests/cli/smoke.sh
+./blueprint dev status
+./blueprint dev clean --force
+
+# Optional: export sandbox env into your shell
+eval "$(./blueprint dev env)"
+```
+
+| Command | Effect |
+|---------|--------|
+| `up` | Create `.tmp-dev/{config,cache,data,consumer,standards}` |
+| `env` | Print `export` lines for `eval` |
+| `status` | Sandbox paths + sibling `assets-blueprint` |
+| `install` | `install` into `.tmp-dev/consumer` |
+| `standards` | `install-standards` into `.tmp-dev/standards` |
+| `sync` | `sync` the sandbox consumer |
+| `doctor` | Target doctor + `assets doctor --offline` |
+| `smoke` | Run package smoke tests |
+| `clean --force` | Delete `.tmp-dev/` |
+
 ## Recommended layout
 
 ```text
@@ -129,7 +161,7 @@ $EDITOR lib/blueprint/harness.sh   # example
 ./tests/cli/harness.sh
 ```
 
-## Daily pack content loop
+## Daily pack content loop (skills / commands / rules)
 
 ```bash
 cd ../assets-blueprint
@@ -142,6 +174,31 @@ cd ../agent-harness-blueprint
 ```
 
 No `catalog.yaml` bump is required until you publish a pack Release. Local sibling resolution always reads the working tree.
+
+**Rule of thumb**
+
+| You changed… | Repo | How to verify locally |
+|---|---|---|
+| CLI behavior (`blueprint`, `lib/`) | `agent-harness-blueprint` | Run `./blueprint …` against a sandbox `--target`; then `./tests/cli/smoke.sh` |
+| Skills / commands / rules / templates | `assets-blueprint` | Edit pack → `./blueprint sync --target "$CONSUMER"` (sibling pick-up; no release) |
+| Both | both checkouts on same branch names | Sandbox install/sync from CLI checkout; confirm files under `$CONSUMER/.cursor/` (or `.claude` / `.agents`) |
+
+## Manual sandbox (without `blueprint dev`)
+
+Same layout as `blueprint dev`, for debugging env isolation by hand:
+
+```bash
+cd /path/to/blueprint/agent-harness-blueprint
+eval "$(./blueprint dev env)"   # or paste exports from docs historically
+
+CONSUMER="$(pwd)/.tmp-dev/consumer"
+./blueprint install default --runtime cursor --target "$CONSUMER"
+./blueprint install-standards default --runtime cursor --target "$(pwd)/.tmp-dev/standards"
+./blueprint sync --target "$CONSUMER"
+./tests/cli/smoke.sh
+```
+
+Interactive checks: `./blueprint` → Actions **`cwd`** (locks pwd), then **install → depth Standards** (or CLI `install-standards`).
 
 To exercise the **download/cache** path instead of the sibling:
 

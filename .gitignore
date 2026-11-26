@@ -37,6 +37,7 @@ venv/
 .tmp-harness-test/
 .tmp-harness-test-*/
 .tmp-harness-test-*
+.tmp-dev/
 
 # Adoption/runtime artifacts belong in consuming projects, not this package
 .cursor/
@@ -72,12 +73,11 @@ ANTI-PATTERNS.md
 *.blueprint-conflict
 *.blueprint-backup.*
 .agent-blueprint.local.yaml
+.agent-blueprint.yaml
 .agent-blueprint/
 AGENTS.local.md
 CLAUDE.local.md
 targets.json
 # --- end shared-agent-blueprints ---
-
-
 
 

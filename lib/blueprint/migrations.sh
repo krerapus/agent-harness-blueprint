@@ -19,15 +19,18 @@ package_skill_names() {
   fi
   # Offline/builtin fallback only — prefer live pack inventory above.
   printf '%s\n' \
+    assess-knowledge \
     build-prototype \
     context-recall \
     design-modules \
     diagnose-bugs \
+    discover-knowledge \
     do \
     docs-style \
     generate-test-cases \
     grill-me \
     i-have-adhd \
+    manage-knowledge \
     ponytail \
     ponytail-audit \
     ponytail-debt \
@@ -39,16 +42,19 @@ package_skill_names() {
     research-topic \
     resolve-merge-conflicts \
     review-diff \
+    review-knowledge \
     skill-creator \
     task-execution \
     teach-topic \
-    update-api-docs
+    update-api-docs \
+    update-knowledge
 }
 
 package_rule_names() {
   printf '%s\n' \
     safety-rules.mdc \
-    task-execution.mdc
+    task-execution.mdc \
+    knowledge-management.mdc
 }
 
 # apply_harness_renames <projectRoot> <runtimesCsvOrSpaces>

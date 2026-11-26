@@ -65,7 +65,7 @@ Local overrides (`*.local.md`, `*.local.mdc`, `.agent-blueprint.local.yaml`) alw
 
 `del` removes blueprint-projected skills/commands/rules/templates only. Custom user skills and other non-blueprint files under `.cursor/` / `.claude/` / `.agents/` stay; empty runtime directories are pruned.
 
-On install/sync/update, unresolved conflicts emit a **project-level warning** (project name + count). In an interactive TTY, the CLI also offers to overwrite locals from the `*.blueprint-conflict` siblings. Non-interactive runs leave locals intact unless you pass `--force`. Known targets prefix the Name with compact status icons (`✓` current, `↓` outdated, `!` conflicts, `*` leftover backups — run `blueprint clean`), colored to match. `doctor` lists unresolved conflict siblings and backups as warnings.
+On install/sync/update, unresolved conflicts emit a **project-level warning** (project name + count). In an interactive TTY, the CLI also offers to overwrite locals from the `*.blueprint-conflict` siblings. Non-interactive runs leave locals intact unless you pass `--force`. Known targets list **Name**, **Profile**, and **Version** (path is shown after pick / in detail views). Actions `rm` accepts multi-select (`1,3` or `2-5`) and removes entries from the known list only (project files kept). Name is prefixed with compact status icons (`✓` current, `↓` outdated, `!` conflicts, `*` leftover backups — run `blueprint clean`), colored to match. **Profile** comes from `.agent-blueprint.yaml` `blueprint:` (`none` when missing, dimmed). `doctor` lists unresolved conflict siblings and backups as warnings.
 
 ## Update loop
 

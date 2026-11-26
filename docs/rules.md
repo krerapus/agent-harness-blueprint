@@ -21,4 +21,8 @@ Thin shim that points agents to the **task-execution** skill: after each coded b
 
 Operational red lines for agents—disruptive git/db/infra/credential/package edits default to **destructive** until a human confirms, with preference for previews/dry-runs (`git diff`, `terraform plan`, etc.).
 
+## `knowledge-management`
+
+Project Knowledge (consumer repo) vs Agent Memory (harness files). Suggest First onboarding + balanced documentation-impact checks; important doc edits stay proposed until human review. Skills: `discover-knowledge`, `assess-knowledge`, `update-knowledge`, `review-knowledge`, `manage-knowledge`.
+
 Project-specific engineering etiquette belongs in local overrides (`*.local.mdc` / local rule files) or a team overlay—not in the shared default profile.

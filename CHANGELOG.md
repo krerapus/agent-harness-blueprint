@@ -9,11 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Custom install depth: `blueprint install --depth custom --components standard,skill,workflow,memory` (additive; hard deps; state `depth` + `components`); pack metadata `install_components.yaml`
+- `--depth standards|harness|custom`, `--seed` (research placeholder); product doc `docs/install-depths.md`
+- `blueprint install-standards` — project commands + rules only (no skills); defaults `--target` to the current working directory
+- Target picker Actions: `cwd` to lock the current directory as the consumer project
+- `blueprint dev` — local developer suite (`up|env|status|install|standards|sync|doctor|smoke|clean`) with isolated `.tmp-dev/` XDG sandbox
+
 ### Changed
+
+- Interactive menu drops **7) standards** (use **install → depth Standards**); package **contrib** renumbers to **7**
+- Graduated install-depth ideation → `docs/install-depths.md`; knowledge PROPs → assets `docs/knowledge-management.md` (ideation keeps Research System only)
+- Offline `package_skill_names` fallback includes knowledge skills (`discover` / `assess` / `update` / `review` / `manage-knowledge`)
+- Custom / update: `HARNESS.md` is component-filtered from pack template (`BP:IF` markers + Custom install banner); full harness depth still ships the complete body
+- `.agent-blueprint.yaml` schema_version 2 records `depth` + `components` on install / install-standards
+- Managed `.gitignore` now ignores `.agent-blueprint.yaml` (with `.agent-blueprint.local.yaml`)
 
 ### Fixed
 
-- Smoke: do not abort CI when `--target blueprint` cannot resolve a 3-repo workspace (pre-release layout)
+- Every install syncs `HARNESS.md` to that depth/selection: full rewrite on harness; filtered on custom skill|memory; remove managed file on standards / custom rules-only
+- Re-install `--depth harness` after custom (or standards) refreshes filtered `HARNESS.md` to the full body
+
 
 ## [1.6.0] - 2026-10-01
 

@@ -158,7 +158,9 @@ Usage: blueprint [<command>] [blueprint] [flags]
 Commands:
   (none) / menu        Interactive menu (TTY)
   install <blueprint>  Bootstrap harness + install blueprint into --target runtimes
+  install-standards    Commands + rules only (no skills); default --target = cwd
   install-contributor  Optional: contributor skills/standards on top of install (package dirs)
+  dev …                Local sandbox suite (up|install|standards|sync|smoke|clean)
   update               Version check, then refresh HARNESS.md + managed runtimes
   sync                 Re-apply installed blueprint with preserve-local
   auth …               One-time GitHub/GitLab login + git identity
@@ -181,6 +183,8 @@ Flags:
 |---|---|
 | `assets install core` | Fetches/mounts the `core` pack (required before meaningful `install` on Release/Homebrew installs) |
 | `install` | Bootstraps `HARNESS.md` / agent reference / memory / git identity and projects commands/rules/skills into `.cursor/`, `.claude/`, and/or `.agents/` |
+| `install-standards` | Lightweight: projects commands + rules only (no skills / no harness bootstrap); omits `--target` → current directory |
+| `dev` | Isolated `.tmp-dev/` sandbox suite for local CLI + sibling pack iteration ([docs/local-development.md](docs/local-development.md)) |
 | `install-contributor` | Optional add-on for blueprint package checkouts only: layers `contributor/` + `skill-creator` on top of a prior `install` |
 | `update` | Version check vs package `VERSION`, refresh `HARNESS.md`, apply skill/rule renames |
 | `sync` | Re-applies the installed blueprint (`preserve-local`) |
@@ -195,6 +199,8 @@ blueprint install default --runtime all --target ~/code/my-app
 blueprint install default --runtime cursor --skill-mode merge --target ~/code/my-app
 blueprint install engineering --overlay gitlab --runtime all --target ~/code/my-app
 blueprint install product --runtime cursor --target ~/code/my-app
+blueprint install-standards --runtime cursor
+blueprint install-standards engineering --overlay gitlab --runtime all --target ~/code/my-app
 blueprint switch engineering --target ~/code/my-app
 blueprint install default --runtime codex --target ~/code/my-app
 blueprint sync --target ~/code/my-app

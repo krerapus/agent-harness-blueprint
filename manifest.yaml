@@ -34,6 +34,7 @@ harness:
   rules:
     - safety-rules.mdc
     - task-execution.mdc
+    - knowledge-management.mdc
   skills:
     - context-recall
     - task-execution

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lightweight package-manager style CLI for shared-agent-blueprints.
-# Usage: ./blueprint {install|install-contributor|update|sync|rm|del|doctor|auth|assets} [blueprint] [--overlay NAME] [--runtime NAME] [--skill-mode rebase|merge] [--dry-run] [--force]
+# Usage: ./blueprint {install|install-standards|install-contributor|dev|update|sync|rm|del|doctor|auth|assets} [blueprint] [--overlay NAME] [--runtime NAME] [--skill-mode rebase|merge] [--dry-run] [--force]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,6 +39,10 @@ source "${ROOT}/lib/blueprint/assets.sh"
 source "${ROOT}/lib/blueprint/updates.sh"
 # shellcheck source=lib/blueprint/auth.sh
 source "${ROOT}/lib/blueprint/auth.sh"
+# shellcheck source=lib/blueprint/dev.sh
+source "${ROOT}/lib/blueprint/dev.sh"
+# shellcheck source=lib/blueprint/components.sh
+source "${ROOT}/lib/blueprint/components.sh"
 
 term_init
 bp_ensure_default_config
@@ -46,6 +50,7 @@ bp_ensure_default_config
 cmd="${1:-}"
 ASSETS_ARGS=()
 AUTH_ARGS=()
+DEV_ARGS=()
 AUTH_HOSTNAME=""
 AUTH_GIT_NAME=""
 AUTH_GIT_EMAIL=""
@@ -68,6 +73,21 @@ DRY_RUN=0
 FORCE=0
 TARGET="."
 BP_START_EPOCH=0
+INSTALL_DEPTH=""
+INSTALL_DEPTH_SET=0
+COMPONENTS_CSV=""
+COMPONENTS_SET=0
+COMP_STANDARD=0
+COMP_SKILL=0
+COMP_WORKFLOW=0
+COMP_MEMORY=0
+COMP_SEED=0
+OUT_COMP_STANDARD=0
+OUT_COMP_SKILL=0
+OUT_COMP_WORKFLOW=0
+OUT_COMP_MEMORY=0
+OUT_COMP_SEED=0
+OUT_DEPTH=""
 
 if [[ "$cmd" == "assets" ]]; then
   while [[ $# -gt 0 ]]; do
@@ -96,6 +116,35 @@ elif [[ "$cmd" == "auth" ]]; then
       *) AUTH_ARGS+=("$1"); shift ;;
     esac
   done
+elif [[ "$cmd" == "dev" ]]; then
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --overlay) OVERLAY="${2:-}"; shift 2 ;;
+      --runtime)
+        RUNTIME="${2:-}"
+        RUNTIME_SET=1
+        shift 2
+        ;;
+      --skill-mode)
+        SKILL_MODE="${2:-}"
+        SKILL_MODE_SET=1
+        shift 2
+        ;;
+      --dry-run) DRY_RUN=1; shift ;;
+      --force) FORCE=1; shift ;;
+      --offline) ASSETS_OFFLINE=1; BLUEPRINT_OFFLINE=1; shift ;;
+      --target)
+        # Suite owns the sandbox target; ignore user --target.
+        shift 2
+        ;;
+      -h|--help) DEV_ARGS+=("help"); shift ;;
+      -*)
+        echo "unknown flag: $1" >&2
+        exit 2
+        ;;
+      *) DEV_ARGS+=("$1"); shift ;;
+    esac
+  done
 else
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -109,6 +158,20 @@ else
         SKILL_MODE="${2:-}"
         SKILL_MODE_SET=1
         shift 2
+        ;;
+      --depth)
+        INSTALL_DEPTH="${2:-}"
+        INSTALL_DEPTH_SET=1
+        shift 2
+        ;;
+      --components)
+        COMPONENTS_CSV="${2:-}"
+        COMPONENTS_SET=1
+        shift 2
+        ;;
+      --seed)
+        COMP_SEED=1
+        shift
         ;;
       --dry-run) DRY_RUN=1; shift ;;
       --force) FORCE=1; shift ;;
@@ -135,6 +198,20 @@ if [[ "$SKILL_MODE_SET" -eq 1 ]]; then
       exit 2
       ;;
   esac
+fi
+
+if [[ "$INSTALL_DEPTH_SET" -eq 1 ]]; then
+  case "$INSTALL_DEPTH" in
+    standards|harness|custom) ;;
+    *)
+      echo "unknown --depth: ${INSTALL_DEPTH:-} (standards|harness|custom)" >&2
+      exit 2
+      ;;
+  esac
+fi
+
+if [[ "$COMPONENTS_SET" -eq 1 ]]; then
+  components_parse_csv "$COMPONENTS_CSV" || exit 2
 fi
 
 log() { printf '%s\n' "$*"; }
@@ -544,6 +621,7 @@ apply_managed_runtime_projections() {
     mkdir -p "$rt_templates"
     copy_file "${PACKAGE_ROOT}/templates/review-checklist.md" "${rt_templates}/review-checklist.md"
     copy_file "${PACKAGE_ROOT}/templates/adr.md" "${rt_templates}/adr.md"
+    copy_file "${PACKAGE_ROOT}/templates/prop.md" "${rt_templates}/prop.md"
     case "$bp" in
       engineering)
         copy_file "${PACKAGE_ROOT}/harness/commands/commit.md" "${dest_root}/${rt_root}/commands/commit.md"
@@ -981,6 +1059,22 @@ install_runtime() {
   install_skills_into "${base}/skills"
 }
 
+# Commands + rules only (no skills/templates). Used by install-standards.
+install_standards_runtime() {
+  local dest_root="$1"
+  local runtime="$2"
+  local rt_root
+  rt_root="$(runtime_root_name "$runtime")"
+  local base="${dest_root}/${rt_root}"
+
+  mkdir -p "${base}/commands" "${base}/rules"
+  install_commands_into "${base}/commands" start.md review.md commit.md
+  install_rules_into "${base}/rules" "$runtime"
+  if [[ "${OVERLAY:-}" == "gitlab" ]]; then
+    install_gitlab_overlay_into "${base}/commands"
+  fi
+}
+
 # Full refresh path for `blueprint update`: wipe+copy package skills/rules.
 install_runtime_full() {
   local dest_root="$1"
@@ -1061,6 +1155,7 @@ gitignore_merge_entries_for_runtime() {
 
   printf '%s/templates/review-checklist.md\n' "$rt_root"
   printf '%s/templates/adr.md\n' "$rt_root"
+  printf '%s/templates/prop.md\n' "$rt_root"
   if [[ "$(canonicalize_blueprint "${BLUEPRINT:-}")" == "product" ]]; then
     printf '%s/templates/prd.md\n' "$rt_root"
   fi
@@ -1530,16 +1625,38 @@ write_state() {
       fi
       ;;
   esac
+  # Preserve depth/components when caller did not set them (sync/switch/update).
+  if [[ -z "${INSTALL_DEPTH:-}" ]]; then
+    components_infer_legacy "$dest_root"
+    if [[ -n "${OUT_DEPTH:-}" ]]; then
+      INSTALL_DEPTH="$OUT_DEPTH"
+      COMP_STANDARD="${OUT_COMP_STANDARD:-0}"
+      COMP_SKILL="${OUT_COMP_SKILL:-0}"
+      COMP_WORKFLOW="${OUT_COMP_WORKFLOW:-0}"
+      COMP_MEMORY="${OUT_COMP_MEMORY:-0}"
+      COMP_SEED="${OUT_COMP_SEED:-0}"
+    else
+      INSTALL_DEPTH="harness"
+      COMP_STANDARD=1
+      COMP_SKILL=1
+      COMP_WORKFLOW=1
+      COMP_MEMORY=1
+      COMP_SEED=0
+    fi
+  fi
+  local depth_block
+  depth_block="$(components_state_yaml)"
   cat > "$out" <<EOF
 # Generated by ./blueprint — do not commit secrets here.
 # source is a portable repo/package identity (URL triggers remote fetch/cache).
-schema_version: 1
+schema_version: 2
 source: ${src_ref}
 version: ${ver}
 blueprint: ${bp}
 overlay: ${OVERLAY:-null}
 runtimes:${rt_yaml}
 skill_mode: ${SKILL_MODE:-rebase}
+${depth_block}
 installed_at_utc: $(date -u +"%Y-%m-%dT%H:%M:%SZ")
 conflict_policy: preserve-local
 assets:
@@ -1638,16 +1755,10 @@ bootstrap_consumer_harness() {
     done
   fi
 
-  # Create HARNESS.md when missing; refresh on first install or --force.
-  # Routine re-install leaves HARNESS to `update`.
-  if [[ ! -f "${dest_root}/HARNESS.md" || "$first_install" -eq 1 || "${FORCE:-0}" -eq 1 ]]; then
-    ensure_harness_file "$dest_root" "$(package_version)" || {
-      emit_phase_complete "Installing harness"
-      return 1
-    }
-  else
-    emit_file_skipped "${dest_root}/HARNESS.md" "preserve (use update to refresh)"
-    HARNESS_SUMMARY_HARNESS="Preserved HARNESS.md"
+  # Always rewrite HARNESS.md to match this install (depth + components).
+  if ! sync_harness_for_install "$dest_root" "$(package_version)"; then
+    emit_phase_complete "Installing harness"
+    return 1
   fi
 
   if [[ "$first_install" -eq 1 ]]; then
@@ -1712,6 +1823,92 @@ EOF
     print_init_harness_summary
   fi
   return 0
+}
+
+cmd_install_standards() {
+  bp_begin "Install-standards" 1
+  local dest_root="$TARGET"
+  mkdir -p "$dest_root"
+  local abs_dest
+  abs_dest="$(cd "$dest_root" 2>/dev/null && pwd || echo "$dest_root")"
+  dest_root="$abs_dest"
+  TARGET="$abs_dest"
+
+  emit_phase_start "Detecting project"
+  context_load "$dest_root"
+  emit_phase_complete "Detecting project"
+
+  bp_resolve_source_for_op
+  bp_require_assets
+
+  local state="${dest_root}/${STATE_FILE}"
+  if [[ -f "$state" ]]; then
+    if [[ "${BLUEPRINT_SET_EXPLICIT:-0}" -eq 0 ]]; then
+      BLUEPRINT="$(canonicalize_blueprint "$(read_state_field "$state" blueprint default)")"
+    fi
+    local ov
+    ov="$(read_state_field "$state" overlay "")"
+    if [[ -n "$ov" && "$ov" != "null" && -z "${OVERLAY:-}" ]]; then
+      OVERLAY="$ov"
+    fi
+    if [[ "$OVERLAY" == "null" ]]; then
+      OVERLAY=""
+    fi
+    if [[ "${RUNTIME_SET:-0}" -eq 0 ]]; then
+      local state_runtimes
+      state_runtimes="$(read_state_runtimes "$state")"
+      if [[ -n "$state_runtimes" ]]; then
+        local rt_count
+        rt_count="$(echo "$state_runtimes" | wc -w | tr -d ' ')"
+        if [[ "$rt_count" -gt 1 ]]; then
+          RUNTIME="all"
+        else
+          RUNTIME="$(echo "$state_runtimes" | awk '{print $1}')"
+        fi
+        RUNTIME_SET=1
+      fi
+    fi
+  elif [[ "${BLUEPRINT_SET_EXPLICIT:-0}" -eq 0 && -t 0 && -t 1 ]]; then
+    select_blueprint || die "cancelled (no blueprint selected)"
+    if [[ "$BLUEPRINT" == "engineering" ]]; then
+      select_overlay || true
+    fi
+  fi
+
+  BLUEPRINT="$(canonicalize_blueprint "$BLUEPRINT")"
+  local bp_dir
+  bp_dir="$(resolve_blueprint_dir "$BLUEPRINT")"
+  need_file "${bp_dir}/blueprint.yaml"
+  need_file "$MANIFEST"
+
+  select_runtime || die "cancelled (no runtime selected)"
+  resolve_skill_mode "$dest_root" 1 || die "cancelled (no skill-mode selected)"
+
+  local runtimes
+  runtimes="$(normalize_runtimes "$RUNTIME")"
+
+  session_start "$dest_root" "install-standards" "${BP_CTX_SOURCE:-}"
+  session_update_phase "$dest_root" "Copying standards"
+  emit_phase_start "Copying standards"
+  emit_info "install-standards (commands + rules only) → $dest_root (blueprint=$BLUEPRINT runtimes: $runtimes skill-mode: $SKILL_MODE)"
+  install_gitignore "$dest_root" "$runtimes"
+
+  local rt
+  for rt in $runtimes; do
+    install_standards_runtime "$dest_root" "$rt"
+  done
+
+  INSTALL_DEPTH="standards"
+  COMP_STANDARD=1
+  COMP_SKILL=0
+  COMP_WORKFLOW=1
+  COMP_MEMORY=0
+  COMP_SEED=0
+  # Standards never ships HARNESS.md — drop a leftover managed file from prior full/custom.
+  sync_harness_for_install "$dest_root" "$(package_version)" || true
+  write_state "$dest_root" "$BLUEPRINT" "$runtimes"
+  emit_phase_complete "Copying standards"
+  bp_end_success
 }
 
 cmd_install_contributor() {
@@ -1868,6 +2065,7 @@ cmd_switch() {
     mkdir -p "$rt_templates"
     copy_file "${PACKAGE_ROOT}/templates/review-checklist.md" "${rt_templates}/review-checklist.md"
     copy_file "${PACKAGE_ROOT}/templates/adr.md" "${rt_templates}/adr.md"
+    copy_file "${PACKAGE_ROOT}/templates/prop.md" "${rt_templates}/prop.md"
     case "$BLUEPRINT" in
       engineering)
         copy_file "${PACKAGE_ROOT}/harness/commands/commit.md" "${dest_root}/${rt_root}/commands/commit.md"
@@ -1906,6 +2104,131 @@ cmd_install() {
   need_file "$MANIFEST"
   emit_phase_complete "Loading configuration"
 
+  # Depth: flag, interactive (TTY), or default harness.
+  if [[ "$INSTALL_DEPTH_SET" -eq 0 ]]; then
+    if [[ -t 0 && -t 1 && "${CI:-}" != "1" ]]; then
+      select_install_depth || die "cancelled (no depth selected)"
+    else
+      INSTALL_DEPTH="harness"
+    fi
+  fi
+
+  if [[ "$INSTALL_DEPTH" == "standards" ]]; then
+    # Same contract as install-standards (facade).
+    select_runtime || die "cancelled (no runtime selected)"
+    resolve_skill_mode "$dest_root" 1 || die "cancelled (no skill-mode selected)"
+    local runtimes
+    runtimes="$(normalize_runtimes "$RUNTIME")"
+    session_start "$dest_root" "install" "${BP_CTX_SOURCE:-}"
+    emit_phase_start "Copying files"
+    emit_info "install depth=standards → $dest_root (use install-standards for the dedicated command)"
+    install_gitignore "$dest_root" "$runtimes"
+    local rt
+    for rt in $runtimes; do
+      install_standards_runtime "$dest_root" "$rt"
+    done
+    COMP_STANDARD=1
+    COMP_SKILL=0
+    COMP_WORKFLOW=1
+    COMP_MEMORY=0
+    COMP_SEED=0
+    sync_harness_for_install "$dest_root" "$(package_version)" || true
+    write_state "$dest_root" "$BLUEPRINT" "$runtimes"
+    emit_phase_complete "Copying files"
+    bp_end_success
+    return 0
+  fi
+
+  if [[ "$INSTALL_DEPTH" == "custom" ]]; then
+    components_infer_legacy "$dest_root"
+    if [[ "$COMPONENTS_SET" -eq 0 ]]; then
+      if [[ -t 0 && -t 1 ]]; then
+        select_components || die "cancelled (no components selected)"
+      else
+        die "custom depth requires --components standard,skill,workflow,memory (comma-separated)"
+      fi
+    fi
+    components_apply_hard_deps
+    if [[ -t 0 && -t 1 && "${CI:-}" != "1" ]]; then
+      components_confirm_soft_deps
+    else
+      components_warn_soft_deps
+    fi
+    components_print_plan
+    if [[ -t 0 && -t 1 && "${CI:-}" != "1" ]]; then
+      local ans
+      printf 'Proceed? [Y/n] ' >&2
+      read -r ans || true
+      case "$ans" in
+        n|N|no|NO) die "cancelled" ;;
+      esac
+    fi
+
+    select_runtime || die "cancelled (no runtime selected)"
+    resolve_skill_mode "$dest_root" 1 || die "cancelled (no skill-mode selected)"
+    local runtimes
+    runtimes="$(normalize_runtimes "$RUNTIME")"
+
+    session_start "$dest_root" "install" "${BP_CTX_SOURCE:-}"
+    session_update_phase "$dest_root" "Copying files"
+    emit_phase_start "Copying files"
+    emit_info "install depth=custom → $dest_root (blueprint=$BLUEPRINT runtimes: $runtimes)"
+
+    # This-run selection drives HARNESS.md (not additive union). File projectors stay additive.
+    local sel_std=$COMP_STANDARD sel_skill=$COMP_SKILL sel_wf=$COMP_WORKFLOW sel_mem=$COMP_MEMORY
+
+    # Bootstrap AGENTS/local override when this run includes skill or memory.
+    if [[ "$sel_skill" -eq 1 || "$sel_mem" -eq 1 ]]; then
+      bootstrap_consumer_harness "$dest_root" || {
+        bp_end_failure
+        exit 1
+      }
+      install_compat_docs "$dest_root"
+    fi
+    install_gitignore "$dest_root" "$runtimes"
+
+    local id
+    for id in standard skill workflow memory; do
+      if components_needs_project "$id"; then
+        emit_info "projecting component: $id"
+        components_project "$dest_root" "$runtimes" "$id"
+      else
+        emit_info "skip component (already installed or not selected): $id"
+      fi
+    done
+
+    if [[ "$COMP_SEED" -eq 1 ]]; then
+      if [[ "$(canonicalize_blueprint "$BLUEPRINT")" == "research" ]]; then
+        emit_warning "research vault seed not packaged yet — --seed recorded in state only"
+      else
+        emit_warning "--seed ignored (only applies to profile research)"
+        COMP_SEED=0
+      fi
+    fi
+
+    # Final state = already ∪ newly selected (additive) for inventory.
+    components_merge_installed
+
+    # HARNESS always matches this install selection (rules-only → remove managed file).
+    COMP_STANDARD=$sel_std
+    COMP_SKILL=$sel_skill
+    COMP_WORKFLOW=$sel_wf
+    COMP_MEMORY=$sel_mem
+    emit_info "syncing HARNESS.md for this custom install"
+    sync_harness_for_install "$dest_root" "$(package_version)" || {
+      bp_end_failure
+      exit 1
+    }
+    # Restore merged inventory for state write.
+    components_merge_installed
+
+    write_state "$dest_root" "$BLUEPRINT" "$runtimes"
+    emit_phase_complete "Copying files"
+    bp_end_success
+    return 0
+  fi
+
+  # harness (default)
   select_runtime || die "cancelled (no runtime selected)"
   resolve_skill_mode "$dest_root" 1 || die "cancelled (no skill-mode selected)"
 
@@ -1922,7 +2245,7 @@ cmd_install() {
   }
 
   emit_phase_start "Copying files"
-  emit_info "installing blueprint: $BLUEPRINT -> $dest_root (runtimes: $runtimes skill-mode: $SKILL_MODE)"
+  emit_info "installing blueprint: $BLUEPRINT -> $dest_root (runtimes: $runtimes skill-mode: $SKILL_MODE depth=harness)"
   install_compat_docs "$dest_root"
   install_memory_templates_if_absent "$dest_root"
   install_gitignore "$dest_root" "$runtimes"
@@ -1937,6 +2260,7 @@ cmd_install() {
     mkdir -p "$rt_templates"
     copy_file "${PACKAGE_ROOT}/templates/review-checklist.md" "${rt_templates}/review-checklist.md"
     copy_file "${PACKAGE_ROOT}/templates/adr.md" "${rt_templates}/adr.md"
+    copy_file "${PACKAGE_ROOT}/templates/prop.md" "${rt_templates}/prop.md"
 
     case "$BLUEPRINT" in
       engineering)
@@ -1952,6 +2276,17 @@ cmd_install() {
     fi
   done
 
+  INSTALL_DEPTH="harness"
+  COMP_STANDARD=1
+  COMP_SKILL=1
+  COMP_WORKFLOW=1
+  COMP_MEMORY=1
+  if [[ "$(canonicalize_blueprint "$BLUEPRINT")" == "research" ]]; then
+    COMP_SEED=1
+    emit_warning "research vault seed not packaged yet — seed=true recorded in state only"
+  else
+    COMP_SEED=0
+  fi
   write_state "$dest_root" "$BLUEPRINT" "$runtimes"
   emit_phase_complete "Copying files"
   emit_phase_start "Writing run summary"
@@ -2046,6 +2381,16 @@ cmd_update() {
     fi
     runtimes="$(read_state_runtimes "$state")"
     resolve_skill_mode "$dest_root" 0
+    # Preserve custom component filter when refreshing HARNESS.md.
+    components_infer_legacy "$dest_root"
+    if [[ -n "${OUT_DEPTH:-}" ]]; then
+      INSTALL_DEPTH="$OUT_DEPTH"
+      COMP_STANDARD="${OUT_COMP_STANDARD:-0}"
+      COMP_SKILL="${OUT_COMP_SKILL:-0}"
+      COMP_WORKFLOW="${OUT_COMP_WORKFLOW:-0}"
+      COMP_MEMORY="${OUT_COMP_MEMORY:-0}"
+      COMP_SEED="${OUT_COMP_SEED:-0}"
+    fi
   fi
   BLUEPRINT="$bp"
 
@@ -2309,7 +2654,13 @@ cmd_del() {
   if [[ "$DRY_RUN" -eq 1 ]]; then
     emit_info "dry-run: skipping confirmation"
   elif [[ -t 0 && -t 1 && "${CI:-}" != "1" ]]; then
-    if ! term_prompt_read "  Type del to confirm removal (Esc cancel): "; then
+    printf '  %s⚠  To confirm, type %sdel%s%s then Enter (Esc cancel)%s\n' \
+      "$(term_color yellow)" \
+      "$(term_color bold)" \
+      "$(term_color reset)" \
+      "$(term_color yellow)" \
+      "$(term_color reset)" >&2
+    if ! term_prompt_read "  > "; then
       emit_info "del cancelled"
       emit_phase_complete "Confirm removal"
       bp_end_success
@@ -2746,7 +3097,9 @@ Usage: blueprint [<command>] [blueprint] [flags]
 Commands:
   (none) / menu        Interactive menu (TTY)
   install <blueprint>  Bootstrap harness + install blueprint into --target runtimes
+  install-standards    Project commands + rules only (no skills); default --target is cwd
   switch <blueprint>   Change profile on an existing install (keeps runtimes/skill-mode)
+  dev <cmd>            Local sandbox suite (up|install|standards|sync|smoke|clean|…)
 EOF
   if bp_is_blueprint_package_dir "${TARGET:-.}"; then
     cat <<'EOF'
@@ -2777,6 +3130,9 @@ Flags:
   --skill-mode MODE    rebase | merge  (install/sync/update; default rebase)
                        rebase: gitignore entire .cursor/ .claude/ .agents/
                        merge:  gitignore only blueprint skills/commands/rules/templates
+  --depth MODE         standards | harness | custom  (install; default harness)
+  --components LIST    custom depth only: comma-separated standard,skill,workflow,memory
+  --seed               custom+research: record/install research vault seed (when packaged)
   --target PATH|NAME   Consumer path, workspace table, or package name:
                        blueprint                 → workspace root (has the three repos)
                        agent-harness-blueprint  → CLI package
@@ -2798,6 +3154,14 @@ Examples:
   ./blueprint clean --force --target ~/Developer/my-app
   ./blueprint install default --runtime cursor --skill-mode merge --target ~/Developer/my-app
   ./blueprint install engineering --overlay gitlab --runtime all --force --target ~/Developer/my-app
+  ./blueprint install default --depth custom --components standard,skill --runtime cursor --target ~/Developer/my-app
+  ./blueprint install default --depth custom --components workflow,memory --runtime cursor --target ~/Developer/my-app
+  ./blueprint install-standards --runtime cursor
+  ./blueprint install-standards engineering --overlay gitlab --runtime all --target ~/Developer/my-app
+  ./blueprint dev up
+  ./blueprint dev install default --runtime cursor
+  ./blueprint dev standards --runtime cursor
+  ./blueprint dev smoke
   ./blueprint rm --force --target ~/Developer/my-app
   ./blueprint del --force --target ~/Developer/my-app
 
@@ -3061,7 +3425,7 @@ menu_prompt_target_pick() {
 
     local choice=""
     # Esc is disabled on the known-projects screen (avoids menu ↔ picker loops).
-    if ! term_prompt_read "Target [1-${n} | add|rm|clean|q]: "; then
+    if ! term_prompt_read "Target [1-${n} | add|cwd|rm|clean|q]: "; then
       continue
     fi
     choice="${BP_READ_RESULT:-}"
@@ -3074,6 +3438,23 @@ menu_prompt_target_pick() {
 
     if [[ "$choice" == "add" || "$choice" == "a" || "$choice" == "n" || "$choice" == "new" ]]; then
       return 1
+    fi
+
+    if [[ "$choice" == "cwd" || "$choice" == "." || "$choice" == "here" ]]; then
+      local cwd_abs
+      cwd_abs="$(pwd)"
+      if paths_equal "$cwd_abs" "$ROOT"; then
+        warn "current directory IS this blueprint package — pick a different consumer project"
+        continue
+      fi
+      if [[ ! -d "$cwd_abs" ]]; then
+        warn "current directory is not usable: $cwd_abs"
+        continue
+      fi
+      TARGET="$cwd_abs"
+      targets_remember "$TARGET" || true
+      emit_info "target locked: $TARGET (cwd)"
+      return 0
     fi
 
     if [[ "$choice" == "clean" || "$choice" == "c" ]]; then
@@ -3099,7 +3480,7 @@ menu_prompt_target_pick() {
 
     if [[ "$choice" == "rm" || "$choice" == "r" || "$choice" == "remove" ]]; then
       local rm_choice=""
-      if ! term_prompt_read "Remove which target [1-${n}] (Esc cancel): "; then
+      if ! term_prompt_read "Remove which targets [1-${n} | 1,3 | 2-5] (Esc cancel): "; then
         continue
       fi
       rm_choice="${BP_READ_RESULT:-}"
@@ -3108,15 +3489,34 @@ menu_prompt_target_pick() {
       if [[ -z "$rm_choice" ]]; then
         continue
       fi
-      if [[ ! "$rm_choice" =~ ^[0-9]+$ ]] || [[ "$rm_choice" -lt 1 || "$rm_choice" -gt "$n" ]]; then
-        warn "invalid choice: $rm_choice"
+      local -a rm_nums=()
+      local rm_num rm_list=""
+      if ! rm_list="$(targets_expand_index_list "$rm_choice" "$n")"; then
+        warn "invalid selection: $rm_choice"
         continue
       fi
-      local rm_idx=$((rm_choice - 1))
-      local rm_path="${t_paths[$rm_idx]}"
-      local rm_disp
-      rm_disp="$(term_home_path "$rm_path")"
-      printf 'Remove from known list (project files kept)?\n  %s\n' "$rm_disp" >&2
+      while IFS= read -r rm_num; do
+        [[ -n "$rm_num" ]] || continue
+        rm_nums+=("$rm_num")
+      done <<< "$rm_list"
+      if [[ ${#rm_nums[@]} -eq 0 ]]; then
+        warn "invalid selection: $rm_choice"
+        continue
+      fi
+      local -a rm_paths=()
+      local -a rm_disps=()
+      local rm_idx rm_path rm_disp
+      for rm_num in "${rm_nums[@]}"; do
+        rm_idx=$((rm_num - 1))
+        rm_path="${t_paths[$rm_idx]}"
+        rm_disp="$(term_home_path "$rm_path")"
+        rm_paths+=("$rm_path")
+        rm_disps+=("$rm_disp")
+      done
+      printf 'Remove from known list (project files kept)?\n' >&2
+      for rm_disp in "${rm_disps[@]}"; do
+        printf '  %s\n' "$rm_disp" >&2
+      done
       local conf=""
       if ! term_prompt_read '[y/N] (Esc cancel): '; then
         continue
@@ -3124,10 +3524,19 @@ menu_prompt_target_pick() {
       conf="${BP_READ_RESULT:-}"
       case "$conf" in
         y|Y|yes|YES)
-          if targets_remove "$rm_path"; then
-            emit_info "removed from known targets: $rm_disp"
-          else
-            warn "could not remove: $rm_disp"
+          local rm_ok=0 rm_fail=0
+          local i
+          for ((i = 0; i < ${#rm_paths[@]}; i++)); do
+            if targets_remove "${rm_paths[$i]}"; then
+              emit_info "removed from known targets: ${rm_disps[$i]}"
+              rm_ok=$((rm_ok + 1))
+            else
+              warn "could not remove: ${rm_disps[$i]}"
+              rm_fail=$((rm_fail + 1))
+            fi
+          done
+          if [[ "$rm_fail" -eq 0 ]]; then
+            emit_info "removed ${rm_ok} target(s) from known list"
           fi
           ;;
         *)
@@ -3154,7 +3563,7 @@ menu_prompt_target_pick() {
       return 0
     fi
 
-    warn "invalid choice: $choice (use 1-$n, add, rm, or q)"
+    warn "invalid choice: $choice (use 1-$n, add, cwd, rm, or q)"
   done
 }
 
@@ -3168,7 +3577,14 @@ menu_prompt_target() {
   local default_hint="$TARGET"
 
   if [[ -z "$default_hint" || "$default_hint" == "." ]] || paths_equal "$default_hint" "$ROOT"; then
-    default_hint=""
+    # Prefer cwd as the typed-path default (same idea as Actions → cwd).
+    local cwd_hint
+    cwd_hint="$(pwd)"
+    if paths_equal "$cwd_hint" "$ROOT"; then
+      default_hint=""
+    else
+      default_hint="$cwd_hint"
+    fi
   fi
 
   # Fill from prior CLI runs when registry is still empty.
@@ -3322,7 +3738,11 @@ cmd_menu() {
         menu_splash "$(pwd)"
         menu_prompt_target change || true
         ;;
-      7|contrib|contributor|install-contributor)
+      standards|install-standards)
+        warn "use install → depth Standards (or: blueprint install-standards …)"
+        sleep 0.8 2>/dev/null || true
+        ;;
+      7|8|contrib|contributor|install-contributor)
         if ! bp_is_blueprint_package_dir "$TARGET"; then
           warn "contrib is only for blueprint package checkouts (agent-harness / assets / homebrew)"
           sleep 0.8 2>/dev/null || true
@@ -3369,12 +3789,14 @@ case "$cmd" in
     die "init was removed — use: blueprint install <profile> --runtime <name> --target <path>"
     ;;
   install) cmd_install ;;
+  install-standards) cmd_install_standards ;;
   switch) cmd_switch ;;
   install-contributor) cmd_install_contributor ;;
   update) cmd_update ;;
   sync) cmd_sync ;;
   assets) cmd_assets "${ASSETS_ARGS[@]+"${ASSETS_ARGS[@]}"}" ;;
   auth) cmd_auth "${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"}" ;;
+  dev) cmd_dev "${DEV_ARGS[@]+"${DEV_ARGS[@]}"}" ;;
   clean) cmd_clean ;;
   del|rm) cmd_del ;;
   doctor) cmd_doctor ;;

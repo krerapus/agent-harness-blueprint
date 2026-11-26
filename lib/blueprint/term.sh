@@ -149,13 +149,35 @@ term_truncate() {
   printf '%s...' "${s:0:$((max - 3))}"
 }
 
+# Truncate keeping the end (prefix ellipsis). Useful for paths.
+term_truncate_end() {
+  local s="$1"
+  local max="${2:-$BP_TERM_WIDTH}"
+  local len=${#s}
+  if [[ "$len" -le "$max" ]]; then
+    printf '%s' "$s"
+    return 0
+  fi
+  if [[ "$max" -le 3 ]]; then
+    printf '%s' "${s:$((len - max))}"
+    return 0
+  fi
+  printf '...%s' "${s:$((len - (max - 3)))}"
+}
+
 # Left- or right-pad plain text to width (truncate first if needed).
-# Args: text width [left|right]
+# Args: text width [left|right] [start|end]
+# Fourth arg selects truncate side (default start). Use end for path tails.
 term_pad() {
   local s="$1"
   local width="$2"
   local align="${3:-left}"
-  s="$(term_truncate "$s" "$width")"
+  local trunc="${4:-start}"
+  if [[ "$trunc" == "end" ]]; then
+    s="$(term_truncate_end "$s" "$width")"
+  else
+    s="$(term_truncate "$s" "$width")"
+  fi
   local len=${#s}
   local pad=$((width - len))
   if [[ "$pad" -lt 0 ]]; then pad=0; fi
