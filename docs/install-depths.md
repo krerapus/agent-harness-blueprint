@@ -53,13 +53,13 @@ State: `.agent-blueprint.yaml` records `depth` and `components` (schema_version 
 | `default` | Core harness set |
 | `engineering` | Commit/review depth; optional gitlab overlay |
 | `product` | PRD/ADR (and related) templates |
-| `research` | Research skills + vault seed policy (packaging still open) |
+| `research` | Vault seed projected to `TARGET_DIR` (skills deferred to M1) |
 
 ### Depth × research seed
 
 | Depth | Seed |
 |---|---|
-| Harness + research | Seed always (when implemented) |
+| Harness + research | Seed always (`project_blueprint_seed`) |
 | Standards + research | No skills, no seed |
 | Custom + research | Seed only with `--seed` / checkbox |
 
@@ -71,7 +71,7 @@ State: `.agent-blueprint.yaml` records `depth` and `components` (schema_version 
 
 ## Profile switch cleanup
 
-`switch` removes the previous profile’s **Blueprint-managed** extras only — never user custom files. Separate from Custom additive installs.
+`switch` removes the previous profile’s **Blueprint-managed exclusive extras** only (e.g. product `prd.md`, GitLab overlay commands) — never user custom files, and never research vault seed content. Separate from Custom additive installs.
 
 ## Examples
 
@@ -87,6 +87,9 @@ blueprint install default --depth custom --components skill --runtime cursor --t
 
 # Later: add memory (additive)
 blueprint install default --depth custom --components memory --runtime cursor --target /path/to/repo
+
+# Research vault (harness + seed)
+blueprint install research --runtime cursor --target /path/to/vault
 ```
 
-See also: [setup.md](setup.md) · pack metadata `install_components.yaml` · Research System ideation (still open) under [ideation/](ideation/).
+See also: [setup.md](setup.md) · [profiles.md](profiles.md) · pack metadata `install_components.yaml` · Research System ideation under [ideation/](ideation/).

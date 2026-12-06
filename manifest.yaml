@@ -22,6 +22,11 @@ blueprints:
     extends: default
     description: Product discovery — planning + PRD/ADR templates.
 
+  - name: research
+    path: blueprints/research
+    extends: default
+    description: Research System vault seed + default harness (research skills in M1).
+
 harness:
   entrypoint: HARNESS.md
   managed: true

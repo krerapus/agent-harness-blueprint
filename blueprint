@@ -43,6 +43,8 @@ source "${ROOT}/lib/blueprint/auth.sh"
 source "${ROOT}/lib/blueprint/dev.sh"
 # shellcheck source=lib/blueprint/components.sh
 source "${ROOT}/lib/blueprint/components.sh"
+# shellcheck source=lib/blueprint/seed.sh
+source "${ROOT}/lib/blueprint/seed.sh"
 
 term_init
 bp_ensure_default_config
@@ -643,7 +645,8 @@ resolve_blueprint_dir() {
     default) echo "${PACKAGE_ROOT}/blueprints/default" ;;
     engineering) echo "${PACKAGE_ROOT}/blueprints/engineering" ;;
     product) echo "${PACKAGE_ROOT}/blueprints/product" ;;
-    *) die "unknown blueprint: $name (default|engineering|product)" ;;
+    research) echo "${PACKAGE_ROOT}/blueprints/research" ;;
+    *) die "unknown blueprint: $name (default|engineering|product|research)" ;;
   esac
 }
 
@@ -2006,7 +2009,7 @@ cmd_switch() {
       emit_info "current blueprint: $current"
       select_blueprint || die "cancelled (no blueprint selected)"
     else
-      die "usage: blueprint switch <default|engineering|product> --target PATH"
+      die "usage: blueprint switch <default|engineering|product|research> --target PATH"
     fi
   fi
   BLUEPRINT="$(canonicalize_blueprint "$BLUEPRINT")"
@@ -2052,6 +2055,7 @@ cmd_switch() {
   emit_phase_start "Copying files"
   emit_info "switching to blueprint: $BLUEPRINT -> $dest_root (runtimes: $runtimes skill-mode: $SKILL_MODE)"
   progress_bar_begin "$(estimate_managed_copy_total "$runtimes")"
+  switch_cleanup_previous_extras "$dest_root" "$current" "$BLUEPRINT" "$runtimes"
   install_compat_docs "$dest_root"
   install_memory_templates_if_absent "$dest_root"
   install_gitignore "$dest_root" "$runtimes"
@@ -2078,6 +2082,15 @@ cmd_switch() {
       install_gitlab_overlay_into "${dest_root}/${rt_root}/commands"
     fi
   done
+
+  INSTALL_DEPTH="$(read_state_field "$state" depth "harness")"
+  if [[ -z "$INSTALL_DEPTH" || "$INSTALL_DEPTH" == "null" ]]; then
+    INSTALL_DEPTH="harness"
+  fi
+  if should_project_seed "$BLUEPRINT"; then
+    COMP_SEED=1
+    project_blueprint_seed "$dest_root" "$bp_dir"
+  fi
 
   write_state "$dest_root" "$BLUEPRINT" "$runtimes"
   emit_phase_complete "Copying files"
@@ -2199,7 +2212,7 @@ cmd_install() {
 
     if [[ "$COMP_SEED" -eq 1 ]]; then
       if [[ "$(canonicalize_blueprint "$BLUEPRINT")" == "research" ]]; then
-        emit_warning "research vault seed not packaged yet — --seed recorded in state only"
+        project_blueprint_seed "$dest_root" "$bp_dir"
       else
         emit_warning "--seed ignored (only applies to profile research)"
         COMP_SEED=0
@@ -2239,6 +2252,20 @@ cmd_install() {
   session_update_phase "$dest_root" "Copying files"
   progress_bar_begin "$(estimate_managed_copy_total "$runtimes")"
 
+  # Research: seed vault AGENTS.md before harness bootstrap so the app entry
+  # is not replaced by the generic template (bootstrap then adds harness ref).
+  INSTALL_DEPTH="harness"
+  COMP_STANDARD=1
+  COMP_SKILL=1
+  COMP_WORKFLOW=1
+  COMP_MEMORY=1
+  if [[ "$(canonicalize_blueprint "$BLUEPRINT")" == "research" ]]; then
+    COMP_SEED=1
+    project_blueprint_seed "$dest_root" "$bp_dir"
+  else
+    COMP_SEED=0
+  fi
+
   bootstrap_consumer_harness "$dest_root" || {
     bp_end_failure
     exit 1
@@ -2276,17 +2303,6 @@ cmd_install() {
     fi
   done
 
-  INSTALL_DEPTH="harness"
-  COMP_STANDARD=1
-  COMP_SKILL=1
-  COMP_WORKFLOW=1
-  COMP_MEMORY=1
-  if [[ "$(canonicalize_blueprint "$BLUEPRINT")" == "research" ]]; then
-    COMP_SEED=1
-    emit_warning "research vault seed not packaged yet — seed=true recorded in state only"
-  else
-    COMP_SEED=0
-  fi
   write_state "$dest_root" "$BLUEPRINT" "$runtimes"
   emit_phase_complete "Copying files"
   emit_phase_start "Writing run summary"
@@ -3120,7 +3136,7 @@ EOF
   --version            Print CLI version
 
 Blueprints:
-  default | engineering | product
+  default | engineering | product | research
   (legacy alias: startup → product)
 
 Flags:
@@ -3132,7 +3148,7 @@ Flags:
                        merge:  gitignore only blueprint skills/commands/rules/templates
   --depth MODE         standards | harness | custom  (install; default harness)
   --components LIST    custom depth only: comma-separated standard,skill,workflow,memory
-  --seed               custom+research: record/install research vault seed (when packaged)
+  --seed               custom+research: project research vault seed into TARGET_DIR
   --target PATH|NAME   Consumer path, workspace table, or package name:
                        blueprint                 → workspace root (has the three repos)
                        agent-harness-blueprint  → CLI package
@@ -3250,13 +3266,14 @@ Select blueprint:
   1) default       Core harness (start/review, safety, skills)
   2) engineering   + commit / refactor / ADR
   3) product       + PRD/ADR templates (product discovery)
+  4) research      Research vault seed + harness (skills in M1)
 
   Esc) back
 
 EOF
   local choice=""
   while true; do
-    if ! term_prompt_read 'Blueprint [1-3] (Esc back): '; then
+    if ! term_prompt_read 'Blueprint [1-4] (Esc back): '; then
       return 1
     fi
     choice="${BP_READ_RESULT:-}"
@@ -3264,7 +3281,8 @@ EOF
       1|default|d) BLUEPRINT="default"; break ;;
       2|engineering|e) BLUEPRINT="engineering"; break ;;
       3|product|p|startup|s) BLUEPRINT="product"; break ;;
-      *) warn "invalid choice: $choice (use 1-3, or Esc)" ;;
+      4|research|r) BLUEPRINT="research"; break ;;
+      *) warn "invalid choice: $choice (use 1-4, or Esc)" ;;
     esac
   done
   emit_info "selected blueprint: $BLUEPRINT"
