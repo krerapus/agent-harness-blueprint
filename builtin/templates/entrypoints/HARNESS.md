@@ -109,6 +109,7 @@ Skills live under the active runtime (`<runtime>/skills/`). Prefer matching a sk
 | Full knowledge lifecycle | `manage-knowledge` | onboard assess → discover → impact → update → review → selective memory pointers. |
 | Throwaway HTML/UI prototype | `/build-prototype` | Prefer when exploring logic/UX options before production code. |
 | Multi-session tutoring / learn a topic | `/teach-topic` | **Opt-in** (`disable-model-invocation`). Uses a dedicated teaching workspace (`MISSION.md`, `lessons/`, …) — not Blueprint `PLANNING.md` / `LEARNING.md`. |
+| Prepare a project before other work | `/init-project` | **Opt-in** (`disable-model-invocation`). Writes `ARCHITECTURE.md`, then `CREDENTIALS.md`. Assessment only. |
 
 Pairing: `/ponytail` shrinks what you build; `/i-have-adhd` shapes how replies are written. Suggest both when a coding task is also multi-step and easy to lose track of — still ask before enabling ADHD mode.
 
@@ -127,8 +128,9 @@ Pairing: `/ponytail` shrinks what you build; `/i-have-adhd` shapes how replies a
 | `LEARNING.md` | Candidate insights |
 | `ANTI-PATTERNS.md` | High-confidence safety bans |
 | `ARCHITECTURE.md` | Stable design (never auto-reset) |
+| `CREDENTIALS.md` | Credential assessment from `/init-project` (never auto-reset) |
 
-Install/sync never overwrites these once they exist. `/start` may reset **content** of task-scoped files from skill templates; it must not reset `ARCHITECTURE.md` or installed skill trees.
+Install/sync never overwrites these once they exist. `/start` may reset **content** of task-scoped files from skill templates; it must not reset `ARCHITECTURE.md`, `CREDENTIALS.md`, or installed skill trees.
 <!-- /BP:IF memory -->
 
 ## Execution lifecycle

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Offline `package_skill_names` fallback includes `init-project`
 - Generic root **seed projection** (`lib/blueprint/seed.sh`): profile `seed:` / `<bp>/seed` copied with managed markers; research harness install always seeds
 - Profile **`research`** in picker/resolve/switch; thin **switch cleanup** of previous managed exclusive extras
 - Custom install depth: `blueprint install --depth custom --components standard,skill,workflow,memory` (additive; hard deps; state `depth` + `components`); pack metadata `install_components.yaml`

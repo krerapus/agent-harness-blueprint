@@ -30,6 +30,7 @@ package_skill_names() {
     generate-test-cases \
     grill-me \
     i-have-adhd \
+    init-project \
     manage-knowledge \
     ponytail \
     ponytail-audit \
