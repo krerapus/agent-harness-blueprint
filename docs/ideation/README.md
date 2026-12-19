@@ -8,6 +8,7 @@ Drafts and contracts **not yet shipped** as product docs. When an idea is implem
 |---|---|
 | [research-system-prd.md](research-system-prd.md) | Draft — Research System app / profile `research` |
 | [research-system-implementation-contract.md](research-system-implementation-contract.md) | Draft — ownership, seed, M1–M4 |
+| [docs-portal-phase-2.md](docs-portal-phase-2.md) | Parked — portal sync, release aggregation, version switcher. Rewrite when a release pin exists |
 
 ## Graduated
 
