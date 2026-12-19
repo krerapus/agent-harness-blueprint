@@ -151,6 +151,55 @@ target_clean_backups() {
   printf '%s' "$deleted"
 }
 
+# Expand picker selection like "1,3-5 7" into unique sorted 1-based indexes (stdout).
+# Args: raw_input max_n. Returns 1 if empty/invalid.
+targets_expand_index_list() {
+  local raw="$1"
+  local max="$2"
+  if [[ ! "$max" =~ ^[0-9]+$ ]] || [[ "$max" -lt 1 ]]; then
+    echo "invalid max index: ${max:-}" >&2
+    return 1
+  fi
+  raw="$(printf '%s' "$raw" | tr '[:space:]' ',')"
+  local -a parts=()
+  local -a idxs=()
+  local part a b i t
+  IFS=',' read -ra parts <<< "$raw"
+  for part in "${parts[@]}"; do
+    part="$(printf '%s' "$part" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    [[ -z "$part" ]] && continue
+    if [[ "$part" =~ ^([0-9]+)-([0-9]+)$ ]]; then
+      a="${BASH_REMATCH[1]}"
+      b="${BASH_REMATCH[2]}"
+      if [[ "$a" -gt "$b" ]]; then
+        t="$a"
+        a="$b"
+        b="$t"
+      fi
+      for ((i = a; i <= b; i++)); do
+        if [[ "$i" -lt 1 || "$i" -gt "$max" ]]; then
+          echo "invalid index: $i (1-$max)" >&2
+          return 1
+        fi
+        idxs+=("$i")
+      done
+    elif [[ "$part" =~ ^[0-9]+$ ]]; then
+      if [[ "$part" -lt 1 || "$part" -gt "$max" ]]; then
+        echo "invalid index: $part (1-$max)" >&2
+        return 1
+      fi
+      idxs+=("$part")
+    else
+      echo "invalid selection: $part (use 1,3 or 2-5)" >&2
+      return 1
+    fi
+  done
+  if [[ ${#idxs[@]} -eq 0 ]]; then
+    return 1
+  fi
+  printf '%s\n' "${idxs[@]}" | sort -n -u
+}
+
 # Resolve blueprint version for a consumer path (state file, else package).
 targets_version_for_path() {
   local abs_path="$1"
@@ -162,6 +211,24 @@ targets_version_for_path() {
     ver="$(package_version 2>/dev/null || true)"
   fi
   printf '%s' "${ver:-0.0.0}"
+}
+
+# Resolve install profile for a consumer path from state (`blueprint:` key).
+# Returns empty when state/key missing. Legacy `startup` → `product` when canonicalize exists.
+targets_profile_for_path() {
+  local abs_path="$1"
+  local profile=""
+  if [[ -f "${abs_path}/.agent-blueprint.yaml" ]]; then
+    profile="$(grep -E '^blueprint:' "${abs_path}/.agent-blueprint.yaml" 2>/dev/null | head -1 | awk '{print $2}')"
+    profile="${profile%\"}"
+    profile="${profile#\"}"
+    profile="${profile%\'}"
+    profile="${profile#\'}"
+  fi
+  if [[ -n "$profile" ]] && command -v canonicalize_blueprint >/dev/null 2>&1; then
+    profile="$(canonicalize_blueprint "$profile")"
+  fi
+  printf '%s' "$profile"
 }
 
 # Upsert by absolute path; newest-first; prune to limit.

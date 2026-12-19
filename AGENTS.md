@@ -30,6 +30,7 @@ Standards for contributors working **on this CLI package**. Unrelated to consume
 | Always-on standards | [contributor/rules/contributor-standards.mdc](contributor/rules/contributor-standards.mdc) |
 | `skill-creator` | [`assets-blueprint` skill-creator](https://github.com/krerapus/assets-blueprint/tree/master/packs/core/harness/skills/skill-creator) |
 | `update-changelog` | [contributor/skills/update-changelog/](contributor/skills/update-changelog/) |
+| `update-docs-release` | [contributor/skills/update-docs-release/](contributor/skills/update-docs-release/) |
 
 `./blueprint install default --runtime all --target .` then `./blueprint install-contributor --runtime all` layers contributor playbooks onto the install harness in gitignored local runtimes (see [CONTRIBUTING.md](CONTRIBUTING.md)). Only offered for blueprint package checkouts. Keep root `CHANGELOG.md` current via `update-changelog`.
 

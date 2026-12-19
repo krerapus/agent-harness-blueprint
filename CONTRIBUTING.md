@@ -35,7 +35,7 @@ Package orientation:
 
 Bump the CLI semver only in [`VERSION`](VERSION).
 
-Full local/dev workflow (sibling packs, isolated XDG, throwaway consumers, test scripts): [docs/local-development.md](docs/local-development.md).
+Full local/dev workflow (sibling packs, isolated XDG, throwaway consumers, test scripts): [docs/local-development.md](docs/local-development.md). Prefer `./blueprint dev up` then `install` / `standards` / `smoke`.
 
 ## How this repo works
 
@@ -102,7 +102,7 @@ Maintainers may ask for docs updates when CLI or projection behavior changes.
 
 Package-contributor standards live under [`contributor/`](contributor/) and are **not** projected by consumer `blueprint install`.
 
-To enable local `/commit`, `/pr`, `skill-creator`, and `update-changelog` **on top of** a normal `install` harness while working on a blueprint package checkout (`agent-harness-blueprint`, `assets-blueprint`, or `homebrew-blueprint`):
+To enable local `/commit`, `/pr`, `skill-creator`, `update-changelog`, and `update-docs-release` **on top of** a normal `install` harness while working on a blueprint package checkout (`agent-harness-blueprint`, `assets-blueprint`, or `homebrew-blueprint`):
 
 ```bash
 ./blueprint install default --runtime all --target .
@@ -122,6 +122,7 @@ This writes gitignored `.cursor/` / `.claude/` / `.agents/` extras plus `.agent-
 | Rule | contributor-standards | [`contributor/rules/contributor-standards.mdc`](contributor/rules/contributor-standards.mdc) |
 | Skill | `skill-creator` | [`assets-blueprint` packs/core/harness/skills/skill-creator/](https://github.com/krerapus/assets-blueprint/tree/master/packs/core/harness/skills/skill-creator) |
 | Skill | `update-changelog` | [`contributor/skills/update-changelog/`](contributor/skills/update-changelog/) |
+| Skill | `update-docs-release` | [`contributor/skills/update-docs-release/`](contributor/skills/update-docs-release/) |
 
 Each package repo (`agent-harness-blueprint`, `assets-blueprint`, `homebrew-blueprint`) MUST keep root `CHANGELOG.md` (Keep a Changelog). Use the `update-changelog` skill when landing release notes or cutting a version.
 

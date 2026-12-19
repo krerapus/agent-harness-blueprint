@@ -11,6 +11,7 @@ ANTI-PATTERNS.md
 *.blueprint-conflict
 *.blueprint-backup.*
 .agent-blueprint.local.yaml
+.agent-blueprint.yaml
 .agent-blueprint/
 AGENTS.local.md
 CLAUDE.local.md

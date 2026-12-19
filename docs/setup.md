@@ -47,7 +47,7 @@ blueprint
 blueprint menu --target /path/to/your-repo
 ```
 
-Menu flow: set **target** first (any local path outside this package), then choose `install` (blueprint → overlay → runtime → skill-mode) / `sync` / `update` / `doctor`. Type `rm` or `del` (keyword only — no number) to remove the blueprint from the target. Press **Esc** on any selection screen to return to the previous state (from the command menu, Esc returns to the target picker).
+Menu flow: set **target** first (any local path outside this package — Actions include `cwd` for the current directory), then choose `install` (depth + blueprint → overlay → runtime → skill-mode) / `sync` / `update` / `doctor`. Standards-only installs are **install → depth Standards** (or CLI `install-standards`). Type `rm` or `del` (keyword only — no number) to remove the blueprint from the target. Press **Esc** on any selection screen to return to the previous state (from the command menu, Esc returns to the target picker).
 
 On each landing draw, the menu checks (cached, default TTL 6h) for a newer **CLI** GitHub Release and newer **core** pack in `catalog.yaml`. When outdated, a yellow `UPDATE AVAILABLE` panel shows the upgrade commands (`brew upgrade blueprint` / `blueprint assets update core`). Offline / network failures are silent (fail-open). Override TTL with `BLUEPRINT_UPDATE_TTL` (seconds); force check with `BLUEPRINT_UPDATE_TTL=0`.
 
@@ -94,7 +94,8 @@ File ownership for `HARNESS.md` vs agent instruction files: **[harness-ownership
 | `auth login` | Tokens via `gh` / `glab` credential stores (user-level) | Project files; blueprint does not copy tokens |
 | `auth git` | `~/.config/blueprint/credentials/git` (mode 600) | Project files |
 | `assets install` | Pack cache under `~/.cache/blueprint/` (or uses sibling checkout) | Consumer project files |
-| `install` | `HARNESS.md`, agent harness reference (or create `AGENTS.md`), memory skeletons, local override stub, stored git identity as `git config --local`, selected blueprint into `--runtime` roots, managed `.gitignore`, `.agent-blueprint.yaml` | Never auto-creates `CLAUDE.md`; does not overwrite existing memory file **content** or agent instruction bodies outside the managed block |
+| `install` | Depth **harness** (default): `HARNESS.md`, agent harness reference (or create `AGENTS.md`), memory skeletons, local override stub, stored git identity as `git config --local`, selected blueprint into `--runtime` roots, managed `.gitignore`, `.agent-blueprint.yaml`. Depth **custom**: additive subset via `--components standard,skill,workflow,memory` (see [install-depths.md](install-depths.md)). Depth **standards**: same writes as `install-standards`. | Never auto-creates `CLAUDE.md`; does not overwrite existing memory file **content** or agent instruction bodies outside the managed block; custom does not remove unselected components |
+| `install-standards` | Commands + rules into `--runtime` roots, managed `.gitignore`, `.agent-blueprint.yaml` (`depth: standards`); default `--target` is cwd | Skills, templates, `HARNESS.md` / memory bootstrap, agent instruction files |
 | `update` | Version check; refresh `HARNESS.md`; apply `harness/migrations/renames.log` (remove old skill/rule paths); full-refresh package skills/rules into declared runtimes; stamp state version | Agent instruction files (`AGENTS.md` / `agents.md` / `CLAUDE.md` / `claude.md`) |
 | `sync` | Re-applies installed blueprint + runtimes (`preserve-local`); may fetch remote `source` into `$XDG_CACHE_HOME/blueprint/repos/` | Unmanaged / local overrides; agent instruction files |
 | `rm` / `del` | Removes managed harness/state/gitignore section, memory files, harness reference block, and **blueprint-projected** skills/commands/rules/templates | `AGENTS.md` / `agents.md` / `CLAUDE.md` / `claude.md` bodies; local overrides; **custom skills** and other non-blueprint files under `.cursor/` / `.claude/` / `.agents/` |
@@ -102,6 +103,8 @@ File ownership for `HARNESS.md` vs agent instruction files: **[harness-ownership
 `--runtime`: `cursor` | `claude` | `codex` | `all`. If omitted, `install` shows an interactive selector (each tool is optional). Non-interactive shells auto-pick from PATH or require `--runtime`.
 
 `--skill-mode`: `rebase` (default) ignores the whole runtime directories; `merge` ignores only the skills, commands, rules, and templates this blueprint projects, so local files under `.cursor/` / `.claude/` / `.agents/` stay commitable. Interactive `install` prompts for the mode after runtime. `sync` / `update` reuse the stored `skill_mode` unless you pass the flag again.
+
+`--depth`: `harness` (default) \| `standards` \| `custom`. Full depth model, components, and filtered `HARNESS.md` behavior: **[install-depths.md](install-depths.md)**.
 
 ## Remote source
 

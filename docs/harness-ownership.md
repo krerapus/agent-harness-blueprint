@@ -37,7 +37,7 @@ Rules:
 ## Initialization (`blueprint install`)
 
 1. Detect root instruction files by precedence (report Claude presence)
-2. Create or safely install root `HARNESS.md` from `templates/entrypoints/HARNESS.md`
+2. Create or safely install root `HARNESS.md` from `templates/entrypoints/HARNESS.md` (Custom depth: component-filtered body + banner; markers stripped before write)
 3. If no instruction file exists: copy the canonical `AGENTS.md` template as-is
 4. On the selected instruction file: insert or reconcile the compact managed Blueprint block (markers below)
 5. Write memory skeletons / managed `.gitignore` / state as before

@@ -23,6 +23,73 @@ harness_template_path() {
   echo "${PACKAGE_ROOT}/templates/entrypoints/HARNESS.md"
 }
 
+# Filter HARNESS.md template by installed components.
+# Markers: <!-- BP:IF a|b --> ... <!-- /BP:IF a|b -->
+# Placeholder: <!-- BP:CUSTOM_BANNER -->
+# Args: src dest standard skill workflow memory [depth]
+harness_filter_template() {
+  local src="$1"
+  local dest="$2"
+  local c_std="${3:-1}"
+  local c_skill="${4:-1}"
+  local c_wf="${5:-1}"
+  local c_mem="${6:-1}"
+  local depth="${7:-harness}"
+  python3 - "$src" "$dest" "$c_std" "$c_skill" "$c_wf" "$c_mem" "$depth" <<'PY'
+import re, sys
+src, dest, c_std, c_skill, c_wf, c_mem, depth = sys.argv[1:8]
+enabled = {
+    "standard": c_std == "1",
+    "skill": c_skill == "1",
+    "workflow": c_wf == "1",
+    "memory": c_mem == "1",
+}
+text = open(src, encoding="utf-8").read()
+parts = []
+if enabled["standard"]:
+    parts.append("standard (rules)")
+if enabled["workflow"]:
+    parts.append("workflow (commands)")
+if enabled["skill"]:
+    parts.append("skill")
+if enabled["memory"]:
+    parts.append("memory")
+banner = ""
+if depth == "custom":
+    banner = (
+        "\n> **Custom install** — active components: "
+        + (", ".join(parts) if parts else "(none)")
+        + ".\n> Sections for components not installed are omitted. Re-run "
+        + "`blueprint install --depth custom --components …` to add more, then refresh.\n"
+    )
+text = text.replace("<!-- BP:CUSTOM_BANNER -->", banner)
+
+pattern = re.compile(
+    r"<!--\s*BP:IF\s+([a-z|]+)\s*-->\n?(.*?)\n?<!--\s*/BP:IF\s+\1\s*-->\n?",
+    re.DOTALL | re.IGNORECASE,
+)
+
+def repl(m):
+    names = [n.strip() for n in m.group(1).split("|") if n.strip()]
+    if any(enabled.get(n, False) for n in names):
+        body = m.group(2)
+        if body and not body.endswith("\n"):
+            body += "\n"
+        return body
+    return ""
+
+# Apply repeatedly for sequential blocks (non-nested).
+prev = None
+while prev != text:
+    prev = text
+    text = pattern.sub(repl, text)
+
+# Drop leftover marker lines if any
+text = re.sub(r"<!--\s*/?BP:(IF|CUSTOM_BANNER)[^>]*-->\n?", "", text)
+open(dest, "w", encoding="utf-8").write(text)
+PY
+}
+
 # Case-sensitive exact basename match (important on case-insensitive volumes).
 harness_exact_exists() {
   local dir="$1"
@@ -201,15 +268,46 @@ detect_agent_entrypoint() {
 
 # ensure_harness_file <projectRoot> [blueprintVersion]
 # Creates or safely updates root HARNESS.md from the package template.
+# When INSTALL_DEPTH=custom (or HARNESS_FILTER=1), filter sections by COMP_* flags.
 ensure_harness_file() {
   local root="$1"
   local _ver="${2:-}"
   local dest="${root}/${HARNESS_FILE_NAME}"
-  local src
+  local src src_use tmp_filtered=""
   src="$(harness_template_path)"
   need_file "$src"
 
+  local depth="${INSTALL_DEPTH:-harness}"
+  local filter=0
+  if [[ "$depth" == "custom" || "${HARNESS_FILTER:-0}" -eq 1 ]]; then
+    filter=1
+  fi
+  # Full harness / standards-facade: all sections on unless custom.
+  local c_std="${COMP_STANDARD:-1}"
+  local c_skill="${COMP_SKILL:-1}"
+  local c_wf="${COMP_WORKFLOW:-1}"
+  local c_mem="${COMP_MEMORY:-1}"
+  if [[ "$depth" != "custom" && "${HARNESS_FILTER:-0}" -eq 0 ]]; then
+    c_std=1
+    c_skill=1
+    c_wf=1
+    c_mem=1
+  fi
+
+  src_use="$src"
+  if [[ "$filter" -eq 1 ]]; then
+    tmp_filtered="$(mktemp)"
+    harness_filter_template "$src" "$tmp_filtered" "$c_std" "$c_skill" "$c_wf" "$c_mem" "custom"
+    src_use="$tmp_filtered"
+  else
+    # Still strip marker lines from full template so consumers never see BP:IF.
+    tmp_filtered="$(mktemp)"
+    harness_filter_template "$src" "$tmp_filtered" 1 1 1 1 "harness"
+    src_use="$tmp_filtered"
+  fi
+
   if [[ "${DRY_RUN:-0}" -eq 1 ]]; then
+    rm -f "$tmp_filtered"
     if [[ -f "$dest" ]]; then
       emit_info "dry-run: would refresh ${HARNESS_FILE_NAME}"
       HARNESS_SUMMARY_HARNESS="Would update HARNESS.md"
@@ -221,25 +319,30 @@ ensure_harness_file() {
   fi
 
   if [[ ! -f "$dest" ]]; then
-    if ! harness_atomic_copy "$src" "$dest"; then
+    if ! harness_atomic_copy "$src_use" "$dest"; then
+      rm -f "$tmp_filtered"
       emit_error "failed to create ${HARNESS_FILE_NAME}"
       return 1
     fi
+    rm -f "$tmp_filtered"
     emit_file_added "$dest"
     HARNESS_SUMMARY_HARNESS="Created HARNESS.md"
     return 0
   fi
 
   if harness_is_managed_file "$dest"; then
-    if cmp -s "$src" "$dest" 2>/dev/null; then
+    if cmp -s "$src_use" "$dest" 2>/dev/null; then
+      rm -f "$tmp_filtered"
       emit_file_skipped "$dest" "unchanged"
       HARNESS_SUMMARY_HARNESS="HARNESS.md already up to date"
       return 0
     fi
-    if ! harness_atomic_copy "$src" "$dest"; then
+    if ! harness_atomic_copy "$src_use" "$dest"; then
+      rm -f "$tmp_filtered"
       emit_error "failed to update ${HARNESS_FILE_NAME}"
       return 1
     fi
+    rm -f "$tmp_filtered"
     emit_file_updated "$dest"
     HARNESS_SUMMARY_HARNESS="Updated HARNESS.md"
     return 0
@@ -252,21 +355,24 @@ ensure_harness_file() {
   backup="${dest}.blueprint-backup.${ts}"
   if [[ "${FORCE:-0}" -eq 1 ]]; then
     if ! cp "$dest" "$backup"; then
+      rm -f "$tmp_filtered"
       emit_error "failed to backup unmanaged ${HARNESS_FILE_NAME}; refusing to replace"
       return 1
     fi
-    if ! harness_atomic_copy "$src" "$dest"; then
-      # Attempt rollback
+    if ! harness_atomic_copy "$src_use" "$dest"; then
       cp "$backup" "$dest" 2>/dev/null || true
+      rm -f "$tmp_filtered"
       emit_error "failed to replace ${HARNESS_FILE_NAME}; restored from backup when possible"
       return 1
     fi
+    rm -f "$tmp_filtered"
     emit_warning "Replaced unmanaged HARNESS.md; backup at $(basename "$backup")"
     emit_file_updated "$dest"
     HARNESS_SUMMARY_HARNESS="Replaced unmanaged HARNESS.md (backup created)"
     return 0
   fi
 
+  rm -f "$tmp_filtered"
   emit_warning "Existing HARNESS.md is not Blueprint-managed; left unchanged. Re-run with --force to backup and replace, or migrate manually."
   emit_file_skipped "$dest" "unmanaged; use --force to replace"
   HARNESS_SUMMARY_HARNESS="Preserved unmanaged HARNESS.md"
@@ -471,6 +577,50 @@ remove_harness_reference() {
   rm -f "$tmp"
   emit_file_updated "$agent_file"
   return 0
+}
+
+# remove_managed_harness_file <projectRoot>
+# Deletes managed HARNESS.md (standards / custom without skill|memory). Leaves unmanaged alone.
+remove_managed_harness_file() {
+  local root="$1"
+  local dest="${root}/${HARNESS_FILE_NAME}"
+  if [[ ! -f "$dest" ]]; then
+    HARNESS_SUMMARY_HARNESS="HARNESS.md not present"
+    return 0
+  fi
+  if [[ "${DRY_RUN:-0}" -eq 1 ]]; then
+    emit_info "dry-run: would remove managed ${HARNESS_FILE_NAME}"
+    HARNESS_SUMMARY_HARNESS="Would remove HARNESS.md"
+    return 0
+  fi
+  if harness_is_managed_file "$dest"; then
+    rm -f "$dest"
+    emit_file_removed "$dest"
+    HARNESS_SUMMARY_HARNESS="Removed HARNESS.md (not needed for this install)"
+    return 0
+  fi
+  emit_file_skipped "$dest" "unmanaged; not removed"
+  HARNESS_SUMMARY_HARNESS="Preserved unmanaged HARNESS.md"
+  return 0
+}
+
+# sync_harness_for_install <projectRoot> [blueprintVersion]
+# Always align HARNESS.md with the current install depth/components (every install).
+# harness → full body; custom + skill|memory → filtered; otherwise remove managed file.
+sync_harness_for_install() {
+  local root="$1"
+  local ver="${2:-}"
+  local depth="${INSTALL_DEPTH:-harness}"
+  if [[ "$depth" == "harness" ]]; then
+    ensure_harness_file "$root" "$ver"
+    return $?
+  fi
+  if [[ "$depth" == "custom" && ( "${COMP_SKILL:-0}" -eq 1 || "${COMP_MEMORY:-0}" -eq 1 ) ]]; then
+    ensure_harness_file "$root" "$ver"
+    return $?
+  fi
+  # standards, or custom without skill/memory (rules/commands only)
+  remove_managed_harness_file "$root"
 }
 
 # update_harness_only <projectRoot> [blueprintVersion]
