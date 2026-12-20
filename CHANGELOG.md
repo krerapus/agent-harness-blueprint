@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [1.7.0] - 2026-12-20
+
+### Highlights
+
+- Custom install depths: `standards`, `harness`, and `custom` component selection
+- Profile `research` with vault seed projection
+- `/init-project` inventory, `install-standards`, and `blueprint dev`
+
+### Added
+
 - Contributor skill `update-docs-release` — after a CLI, pack, or Formula release, refresh blueprint-docs and open a pull request. A person merges.
 - Offline `package_skill_names` fallback includes `init-project`
 - Generic root **seed projection** (`lib/blueprint/seed.sh`): profile `seed:` / `<bp>/seed` copied with managed markers; research harness install always seeds
@@ -109,7 +123,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Harness skills, workflow, and TUI refinements for install/sync flows
 
-[Unreleased]: https://github.com/krerapus/agent-harness-blueprint/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/krerapus/agent-harness-blueprint/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/krerapus/agent-harness-blueprint/releases/tag/v1.7.0
 [1.6.0]: https://github.com/krerapus/agent-harness-blueprint/releases/tag/v1.6.0
 [1.5.0]: https://github.com/krerapus/agent-harness-blueprint/releases/tag/v1.5.0
 [1.2.0]: https://github.com/krerapus/agent-harness-blueprint/releases/tag/v1.2.0
