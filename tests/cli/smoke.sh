@@ -825,15 +825,17 @@ fi
 LOCAL_CLI="$(package_version)"
 LOCAL_CORE="$(assets_pack_version_file "${CORE_PACK}")"
 
-# Offline + no force → silent
+# Offline + no force → no yellow panel; status line still shows
 unset BLUEPRINT_UPDATE_FORCE_CLI_LATEST BLUEPRINT_UPDATE_FORCE_CORE_LATEST || true
 unset BLUEPRINT_UPDATE_FORCE_CORE_LATEST || true
 export BLUEPRINT_OFFLINE=1
 export BLUEPRINT_UPDATE_TTL=0
 updates_ensure_checked
 panel="$(render_update_announcement 2>&1 || true)"
+status="$(render_update_status 2>&1 || true)"
 assert_not_contains "offline: no UPDATE AVAILABLE panel" "$panel" "UPDATE AVAILABLE"
 assert_eq "offline: has_update=0" "${BP_UPDATE_HAS_UPDATE:-0}" "0"
+assert_contains "offline: status line" "$status" "Update check: offline"
 unset BLUEPRINT_OFFLINE
 
 # Both outdated
@@ -845,10 +847,26 @@ updates_ensure_checked
 panel="$(render_update_announcement 2>&1 || true)"
 assert_contains "both: panel title" "$panel" "UPDATE AVAILABLE"
 assert_contains "both: CLI row" "$panel" "blueprint CLI"
+assert_eq "sparkles display width" "$(render_visible_len "✨")" "2"
+_upd_tty="${BP_IS_TTY:-0}"; _upd_ci="${BP_IS_CI:-0}"; _upd_color="${BP_USE_COLOR:-0}"
+BP_IS_TTY=1; BP_IS_CI=0; BP_USE_COLOR=1
+upanel="$(render_update_announcement 2>&1 || true)"
+BP_IS_TTY="$_upd_tty"; BP_IS_CI="$_upd_ci"; BP_USE_COLOR="$_upd_color"
+_upd_widths=""
+while IFS= read -r _upd_line || [[ -n "$_upd_line" ]]; do
+  [[ -n "$_upd_line" ]] || continue
+  _upd_w="$(render_visible_len "$_upd_line")"
+  _upd_widths="${_upd_widths}${_upd_w} "
+done <<< "$upanel"
+_upd_unique="$(printf '%s\n' $_upd_widths | sort -u | wc -l | tr -d ' ')"
+assert_eq "both: unicode panel even width" "$_upd_unique" "1"
 assert_contains "both: brew command" "$panel" "brew upgrade blueprint"
 assert_contains "both: skills row" "$panel" "skills core"
 assert_contains "both: assets command" "$panel" "blueprint assets update core"
 assert_eq "both: has_update" "${BP_UPDATE_HAS_UPDATE}" "1"
+bp_is_blueprint_package_dir() { return 1; }
+menu="$(render_menu "$LOCAL_CLI" "/tmp" 2>&1 || true)"
+assert_not_contains "both: project menu hides panel" "$menu" "UPDATE AVAILABLE"
 
 # CLI only
 export BLUEPRINT_UPDATE_FORCE_CLI_LATEST="9.9.9"
@@ -870,14 +888,24 @@ assert_contains "core-only: panel" "$panel" "UPDATE AVAILABLE"
 assert_contains "core-only: skills row" "$panel" "skills core"
 assert_not_contains "core-only: no CLI row" "$panel" "blueprint CLI"
 
-# Up to date → silent
+# Up to date → no yellow panel; status line still shows
 export BLUEPRINT_UPDATE_FORCE_CLI_LATEST="$LOCAL_CLI"
 export BLUEPRINT_UPDATE_FORCE_CORE_LATEST="$LOCAL_CORE"
 rm -f "$(updates_cache_path)" 2>/dev/null || true
 updates_ensure_checked
 panel="$(render_update_announcement 2>&1 || true)"
+status="$(render_update_status 2>&1 || true)"
 assert_not_contains "uptodate: no panel" "$panel" "UPDATE AVAILABLE"
 assert_eq "uptodate: has_update=0" "${BP_UPDATE_HAS_UPDATE}" "0"
+assert_contains "uptodate: status synced" "$status" "Update check: synced"
+assert_contains "uptodate: status CLI" "$status" "CLI ${LOCAL_CLI}"
+assert_eq "uptodate: check state" "${BP_UPDATE_CHECK_STATE}" "ok"
+bp_is_blueprint_package_dir() { return 1; }
+menu="$(render_menu "$LOCAL_CLI" "/tmp" 2>&1 || true)"
+assert_not_contains "uptodate: project menu hides status" "$menu" "Update check:"
+assert_not_contains "uptodate: project menu hides check" "$menu" "Force check CLI and core pack versions"
+actions="$(render_targets_actions 56 2>&1 || true)"
+assert_contains "uptodate: dashboard check row" "$actions" "Force check CLI"
 
 # Cache hit: write outdated cache, then ensure with high TTL and no force → still shows
 unset BLUEPRINT_UPDATE_FORCE_CLI_LATEST BLUEPRINT_UPDATE_FORCE_CORE_LATEST
@@ -894,7 +922,19 @@ updates_ensure_checked
 panel="$(render_update_announcement 2>&1 || true)"
 assert_contains "cache-hit: panel from cache" "$panel" "UPDATE AVAILABLE"
 assert_contains "cache-hit: CLI from cache" "$panel" "blueprint CLI"
+status="$(render_update_status 2>&1 || true)"
+assert_contains "cache-hit: status from cache" "$status" "Update check: synced"
 unset BLUEPRINT_UPDATE_TTL
+
+# Force check bypasses a fresh cache
+export BLUEPRINT_UPDATE_FORCE_CLI_LATEST="$LOCAL_CLI"
+export BLUEPRINT_UPDATE_FORCE_CORE_LATEST="$LOCAL_CORE"
+export BLUEPRINT_UPDATE_TTL=99999
+updates_write_cache
+updates_force_check
+assert_eq "force: check state" "${BP_UPDATE_CHECK_STATE}" "ok"
+assert_eq "force: flag cleared" "${BP_UPDATE_FORCE_REFRESH}" "0"
+unset BLUEPRINT_UPDATE_FORCE_CLI_LATEST BLUEPRINT_UPDATE_FORCE_CORE_LATEST BLUEPRINT_UPDATE_TTL
 rm -rf "$UPD_CACHE"
 
 echo

@@ -49,7 +49,7 @@ blueprint menu --target /path/to/your-repo
 
 Menu flow: set **target** first (any local path outside this package — Actions include `cwd` for the current directory), then choose `install` (depth + blueprint → overlay → runtime → skill-mode) / `sync` / `update` / `doctor`. Standards-only installs are **install → depth Standards** (or CLI `install-standards`). Type `rm` or `del` (keyword only — no number) to remove the blueprint from the target. Press **Esc** on any selection screen to return to the previous state (from the command menu, Esc returns to the target picker).
 
-On each landing draw, the menu checks (cached, default TTL 6h) for a newer **CLI** GitHub Release and newer **core** pack in `catalog.yaml`. When outdated, a yellow `UPDATE AVAILABLE` panel shows the upgrade commands (`brew upgrade blueprint` / `blueprint assets update core`). Offline / network failures are silent (fail-open). Override TTL with `BLUEPRINT_UPDATE_TTL` (seconds); force check with `BLUEPRINT_UPDATE_TTL=0`.
+On the known-projects dashboard (before a target is picked), Blueprint checks (cached, default TTL 6h) for a newer **CLI** GitHub Release and newer **core** pack in `catalog.yaml`. That screen always shows the last sync line under the version in the banner. When outdated, a yellow `UPDATE AVAILABLE` panel shows the upgrade commands (`brew upgrade blueprint` / `blueprint assets update core`). Type `check` to force a refresh. Offline / network failures stay on the dashboard as a status line (fail-open). Override TTL with `BLUEPRINT_UPDATE_TTL` (seconds); force check with `BLUEPRINT_UPDATE_TTL=0`.
 
 Each mutating action clears the visible terminal once, renders a compact header, streams file events, and prints a summary. CI / non-TTY skips clear and animation.
 

@@ -34,25 +34,34 @@ render_status() {
 }
 
 # Code-style welcome banner: pixel icon | title · meta · path
-# Args: version, meta_line, path_line
+# Args: version, meta_line, path_line [, status_line under version]
 render_banner() {
   local version="$1"
   local meta="$2"
   local path_line="$3"
+  local status_line="${4:-}"
   local width
   width="$(term_panel_width)"
 
   local ver_disp="v${version#v}"
-  local meta_disp path_disp
+  local meta_disp path_disp status_disp=""
   meta_disp="$(term_truncate "$meta" $((width - 10)))"
   path_disp="$(term_truncate "$path_line" $((width - 10)))"
+  if [[ -n "$status_line" ]]; then
+    status_disp="$(term_truncate "$status_line" $((width - 10)))"
+  fi
 
-  # Compact / CI: no icon, plain three lines.
+  # Compact / CI: no icon. Status (when present) sits on the line under version.
   if [[ "$BP_IS_TTY" -ne 1 || "$BP_IS_CI" -eq 1 || "$width" -lt 48 || "$BP_USE_COLOR" -ne 1 ]]; then
     printf '%sBlueprint%s  %s%s%s\n' \
       "$(term_color bold)" "$(term_color reset)" \
       "$(term_color dim)" "$ver_disp" "$(term_color reset)"
-    printf '%s%s%s\n' "$(term_color dim)" "$meta_disp" "$(term_color reset)"
+    if [[ -n "$status_disp" ]]; then
+      printf '%s%s%s\n' "$(term_color dim)" "$status_disp" "$(term_color reset)"
+    fi
+    if [[ -n "$meta" ]]; then
+      printf '%s%s%s\n' "$(term_color dim)" "$meta_disp" "$(term_color reset)"
+    fi
     printf '%s%s%s\n' "$(term_color dim)" "$path_disp" "$(term_color reset)"
     printf '\n'
     return 0
@@ -76,16 +85,40 @@ render_banner() {
 
   printf '%s▄▄▄▄▄▄▄▄▄▄▄%s  %sBlueprint%s  %s%s%s\n' \
     "$c" "$r" "$(term_color bold)" "$r" "$(term_color dim)" "$ver_disp" "$r"
-  printf '%s%s▌ %s●%s   %s●%s   ▐%s %s%s%s\n' \
-    "$c" "$bg1" "$k" "$c$bg1" "$k" "$c$bg1" "$r" \
-    "$(term_color dim)" "$meta_disp" "$r"
-  printf '%s%s▌         ▐%s %s%s%s\n' \
-    "$c" "$bg2" "$r" \
-    "$(term_color dim)" "$path_disp" "$r"
-  printf '%s%s▌         ▐%s\n' \
-    "$c" "$bg3" "$r"
-  printf '%s%s▌         ▐%s\n' \
-    "$c" "$bg4" "$r"
+  if [[ -n "$status_disp" ]]; then
+    printf '%s%s▌ %s●%s   %s●%s   ▐%s %s%s%s\n' \
+      "$c" "$bg1" "$k" "$c$bg1" "$k" "$c$bg1" "$r" \
+      "$(term_color dim)" "$status_disp" "$r"
+    if [[ -n "$meta" ]]; then
+      printf '%s%s▌         ▐%s %s%s%s\n' \
+        "$c" "$bg2" "$r" \
+        "$(term_color dim)" "$meta_disp" "$r"
+      printf '%s%s▌         ▐%s %s%s%s\n' \
+        "$c" "$bg3" "$r" \
+        "$(term_color dim)" "$path_disp" "$r"
+      printf '%s%s▌         ▐%s\n' \
+        "$c" "$bg4" "$r"
+    else
+      printf '%s%s▌         ▐%s %s%s%s\n' \
+        "$c" "$bg2" "$r" \
+        "$(term_color dim)" "$path_disp" "$r"
+      printf '%s%s▌         ▐%s\n' \
+        "$c" "$bg3" "$r"
+      printf '%s%s▌         ▐%s\n' \
+        "$c" "$bg4" "$r"
+    fi
+  else
+    printf '%s%s▌ %s●%s   %s●%s   ▐%s %s%s%s\n' \
+      "$c" "$bg1" "$k" "$c$bg1" "$k" "$c$bg1" "$r" \
+      "$(term_color dim)" "$meta_disp" "$r"
+    printf '%s%s▌         ▐%s %s%s%s\n' \
+      "$c" "$bg2" "$r" \
+      "$(term_color dim)" "$path_disp" "$r"
+    printf '%s%s▌         ▐%s\n' \
+      "$c" "$bg3" "$r"
+    printf '%s%s▌         ▐%s\n' \
+      "$c" "$bg4" "$r"
+  fi
   printf '%s▄▄▄▄▄▄▄▄▄▄▄%s\n' "$c" "$r"
   printf '\n'
 }
@@ -116,12 +149,18 @@ render_header() {
   fi
 }
 
-# Visible width of a string ignoring ANSI CSI sequences (approximate for ASCII/emoji).
+# Visible width of a string ignoring ANSI CSI sequences.
+# Sparkles (✨) is 2 columns in terminal fonts; bash ${#} counts it as 1.
 render_visible_len() {
   local s="$1"
-  # Strip CSI escapes; emoji may still count as >1 column — acceptable for this panel.
   s="$(printf '%s' "$s" | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g')"
-  printf '%s' "${#s}"
+  local n=${#s}
+  local rest="$s"
+  while [[ "$rest" == *✨* ]]; do
+    n=$((n + 1))
+    rest="${rest#*✨}"
+  done
+  printf '%s' "$n"
 }
 
 # Pad / truncate plain text to exact visible width (spaces).
@@ -148,6 +187,17 @@ render_update_announcement_row() {
   cmd_line="$(printf '  %s $ %s' "$tree" "$cmd")"
   printf '  %s%s%s%s%s\n' "$y" "$vbar" "$r" "$(render_pad_line "$ver_line" "$inner")" "$y$vbar$r"
   printf '  %s%s%s%s%s\n' "$y" "$vbar" "$r" "$(render_pad_line "$cmd_line" "$inner")" "$y$vbar$r"
+}
+
+# Always-on last-sync line. The yellow panel still appears only when outdated.
+render_update_status() {
+  if ! command -v updates_status_text >/dev/null 2>&1; then
+    return 0
+  fi
+  local line
+  line="$(updates_status_text)"
+  [[ -n "$line" ]] || return 0
+  printf '  %s%s%s\n\n' "$(term_color dim)" "$line" "$(term_color reset)"
 }
 
 # Yellow UPDATE AVAILABLE panel (approved landing mock). No-op when up to date.
@@ -183,12 +233,13 @@ render_update_announcement() {
   if [[ "$use_unicode" -ne 1 ]]; then
     title_core=" UPDATE AVAILABLE "
   fi
-  local title_len=${#title_core}
+  local title_len
+  title_len="$(render_visible_len "$title_core")"
   local left=1
   local right=$((inner - left - title_len))
   if [[ "$right" -lt 1 ]]; then
     title_core=" UPDATE AVAILABLE "
-    title_len=${#title_core}
+    title_len="$(render_visible_len "$title_core")"
     right=$((inner - left - title_len))
   fi
   if [[ "$right" -lt 0 ]]; then right=0; fi
@@ -232,8 +283,6 @@ render_menu() {
   display_target="$(term_home_path "$target")"
 
   render_banner "$version" "shared agent blueprints · install · sync" "$display_target"
-
-  render_update_announcement
 
   local width="${BP_TERM_WIDTH:-80}"
   if [[ "$width" -gt 88 ]]; then width=88; fi
@@ -497,11 +546,7 @@ render_targets_table() {
   rule_mid="${tj_l}${seg_num}${cross}${seg_name}${cross}${seg_prof}${cross}${seg_ver}${tj_r}"
   rule_bot="${bl}${seg_num}${tj_t}${seg_name}${tj_t}${seg_prof}${tj_t}${seg_ver}${br}"
 
-  printf '  %sKnown projects%s' "$(term_color bold)" "$(term_color reset)" >&2
-  if [[ -n "$pkg_n" ]]; then
-    printf '  %s(package v%s)%s' "$(term_color dim)" "$pkg_n" "$(term_color reset)" >&2
-  fi
-  printf '\n\n' >&2
+  printf '  %sKnown projects%s\n\n' "$(term_color bold)" "$(term_color reset)" >&2
 
   printf '  %s%s%s\n' "$(term_color cyan)" "$rule_top" "$(term_color reset)" >&2
 
@@ -627,7 +672,7 @@ render_targets_table() {
   printf '\n' >&2
 }
 
-# Framed actions panel for target picker (add / cwd / rm / clean / q).
+# Framed actions panel for target picker (add / cwd / check / rm / clean / q).
 # Writes to stderr. cwd uses the process working directory at call time.
 render_targets_actions() {
   local width="${1:-56}"
@@ -639,6 +684,7 @@ render_targets_actions() {
   render_panel_open "Actions" "$width" >&2
   render_panel_cmd_row "add" "" "Add new target project" "$width" "cyan" "left" >&2
   render_panel_cmd_row "cwd" "" "Use current directory (${cwd_disp})" "$width" "cyan" "left" >&2
+  render_panel_cmd_row "check" "" "Force check CLI and core pack versions" "$width" "cyan" "left" >&2
   render_panel_cmd_row "rm" "" "Remove targets (multi: 1,3 or 2-5)" "$width" "yellow" "left" >&2
   render_panel_cmd_row "clean" "" "Delete *.blueprint-backup.* on a target" "$width" "yellow" "left" >&2
   render_panel_cmd_row "q" "" "Quit" "$width" "cyan" "left" >&2
