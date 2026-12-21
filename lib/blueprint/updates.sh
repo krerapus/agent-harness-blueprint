@@ -15,6 +15,9 @@ BP_UPDATE_CORE_CURRENT=""
 BP_UPDATE_CORE_LATEST=""
 BP_UPDATE_CORE_OUTDATED=0
 BP_UPDATE_HAS_UPDATE=0
+BP_UPDATE_CHECKED_AT=""
+BP_UPDATE_CHECK_STATE="never"
+BP_UPDATE_FORCE_REFRESH=0
 
 updates_cache_path() {
   printf '%s/updates.env' "$(bp_cache_dir)"
@@ -75,9 +78,11 @@ updates_load_cache() {
   BP_UPDATE_CORE_LATEST=""
   BP_UPDATE_CORE_OUTDATED=0
   BP_UPDATE_HAS_UPDATE=0
+  BP_UPDATE_CHECKED_AT=""
   # Simple KEY=VALUE file written by us (not user-controlled YAML).
   while IFS='=' read -r key val; do
     case "$key" in
+      checked_at) BP_UPDATE_CHECKED_AT="$val" ;;
       cli_current) BP_UPDATE_CLI_CURRENT="$val" ;;
       cli_latest) BP_UPDATE_CLI_LATEST="$val" ;;
       cli_outdated) BP_UPDATE_CLI_OUTDATED="$val" ;;
@@ -97,7 +102,7 @@ updates_write_cache() {
   mkdir -p "$dest_dir" 2>/dev/null || true
   path="$(updates_cache_path)"
   cat >"$path" <<EOF
-checked_at=$(updates_now_epoch)
+checked_at=${BP_UPDATE_CHECKED_AT:-$(updates_now_epoch)}
 cli_current=${BP_UPDATE_CLI_CURRENT}
 cli_latest=${BP_UPDATE_CLI_LATEST}
 cli_outdated=${BP_UPDATE_CLI_OUTDATED}
@@ -193,8 +198,12 @@ updates_ensure_checked() {
   BP_UPDATE_CORE_LATEST=""
   BP_UPDATE_CORE_OUTDATED=0
   BP_UPDATE_HAS_UPDATE=0
+  BP_UPDATE_CHECKED_AT=""
+  BP_UPDATE_CHECK_STATE="never"
 
   if updates_is_offline && [[ -z "${BLUEPRINT_UPDATE_FORCE_CLI_LATEST:-}" && -z "${BLUEPRINT_UPDATE_FORCE_CORE_LATEST:-}" ]]; then
+    updates_load_cache 2>/dev/null || true
+    BP_UPDATE_CHECK_STATE="offline"
     return 0
   fi
 
@@ -203,12 +212,13 @@ updates_ensure_checked() {
   if [[ -n "${BLUEPRINT_UPDATE_FORCE_CLI_LATEST:-}" || -n "${BLUEPRINT_UPDATE_FORCE_CORE_LATEST:-}" ]]; then
     force_refresh=1
   fi
-  if [[ "${BLUEPRINT_UPDATE_TTL:-}" == "0" ]]; then
+  if [[ "${BLUEPRINT_UPDATE_TTL:-}" == "0" || "${BP_UPDATE_FORCE_REFRESH:-0}" == "1" ]]; then
     force_refresh=1
   fi
 
   if [[ "$force_refresh" -eq 0 ]] && updates_cache_is_fresh; then
     updates_load_cache || true
+    BP_UPDATE_CHECK_STATE="ok"
     return 0
   fi
 
@@ -222,9 +232,8 @@ updates_ensure_checked() {
 
   # If both remotes failed and no force vars, keep prior cache display if any.
   if [[ -z "$cli_lat" && -z "$core_lat" ]]; then
-    if updates_load_cache 2>/dev/null; then
-      return 0
-    fi
+    updates_load_cache 2>/dev/null || true
+    BP_UPDATE_CHECK_STATE="failed"
     return 0
   fi
 
@@ -233,7 +242,65 @@ updates_ensure_checked() {
   BP_UPDATE_CORE_CURRENT="$core_cur"
   BP_UPDATE_CORE_LATEST="$core_lat"
   updates_recompute_flags
+  BP_UPDATE_CHECKED_AT="$(updates_now_epoch)"
+  BP_UPDATE_CHECK_STATE="ok"
   updates_write_cache 2>/dev/null || true
+}
+
+updates_force_check() {
+  BP_UPDATE_FORCE_REFRESH=1
+  updates_ensure_checked
+  BP_UPDATE_FORCE_REFRESH=0
+}
+
+updates_age_label() {
+  local checked now age
+  checked="${BP_UPDATE_CHECKED_AT:-}"
+  if [[ ! "$checked" =~ ^[0-9]+$ ]]; then
+    printf 'never'
+    return 0
+  fi
+  now="$(updates_now_epoch)"
+  age=$((now - checked))
+  [[ "$age" -lt 0 ]] && age=0
+  if [[ "$age" -lt 60 ]]; then
+    printf 'just now'
+  elif [[ "$age" -lt 3600 ]]; then
+    printf '%dm ago' $((age / 60))
+  elif [[ "$age" -lt 86400 ]]; then
+    printf '%dh ago' $((age / 3600))
+  else
+    printf '%dd ago' $((age / 86400))
+  fi
+}
+
+updates_status_text() {
+  local age cli core
+  age="$(updates_age_label)"
+  cli="${BP_UPDATE_CLI_CURRENT:-?}"
+  core="${BP_UPDATE_CORE_CURRENT:-none}"
+  case "${BP_UPDATE_CHECK_STATE:-never}" in
+    offline)
+      if [[ "$age" == "never" ]]; then
+        printf 'Update check: offline'
+      else
+        printf 'Update check: offline · last sync %s · CLI %s · core %s' "$age" "$cli" "$core"
+      fi
+      ;;
+    failed)
+      if [[ "$age" == "never" ]]; then
+        printf 'Update check failed · type check to retry'
+      else
+        printf 'Update check failed · last sync %s · CLI %s · core %s' "$age" "$cli" "$core"
+      fi
+      ;;
+    ok)
+      printf 'Update check: synced %s · CLI %s · core %s' "$age" "$cli" "$core"
+      ;;
+    *)
+      printf 'Update check: not checked yet · type check to refresh'
+      ;;
+  esac
 }
 
 # True when the yellow panel should render.

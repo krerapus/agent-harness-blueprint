@@ -3324,7 +3324,8 @@ menu_prompt_target_path() {
   local default_hint="${1:-}"
 
   while true; do
-    menu_splash "$(pwd)"
+    menu_splash "$(pwd)" updates
+    render_update_announcement
     cat <<EOF
   Consumer project target
   Destination can be any local folder (not this blueprint package).
@@ -3349,6 +3350,11 @@ EOF
       fi
     fi
     raw="${BP_PROMPT_VALUE:-}"
+
+    if [[ "$raw" == "check" || "$raw" == "updates" ]]; then
+      updates_force_check 2>/dev/null || true
+      continue
+    fi
 
     if [[ -z "$raw" ]]; then
       warn "target path is required — use a path outside this blueprint repo"
@@ -3431,7 +3437,9 @@ menu_prompt_target_pick() {
       return 1
     fi
 
-    menu_splash "$(pwd)"
+    menu_splash "$(pwd)" updates
+    # CLI / formula release check is machine-wide — show it before a project is picked.
+    render_update_announcement >&2
 
     local -a table_args=("$pkg_n")
     local i
@@ -3443,7 +3451,7 @@ menu_prompt_target_pick() {
 
     local choice=""
     # Esc is disabled on the known-projects screen (avoids menu ↔ picker loops).
-    if ! term_prompt_read "Target [1-${n} | add|cwd|rm|clean|q]: "; then
+    if ! term_prompt_read "Target [1-${n} | add|cwd|check|rm|clean|q]: "; then
       continue
     fi
     choice="${BP_READ_RESULT:-}"
@@ -3456,6 +3464,11 @@ menu_prompt_target_pick() {
 
     if [[ "$choice" == "add" || "$choice" == "a" || "$choice" == "n" || "$choice" == "new" ]]; then
       return 1
+    fi
+
+    if [[ "$choice" == "check" || "$choice" == "updates" ]]; then
+      updates_force_check 2>/dev/null || true
+      continue
     fi
 
     if [[ "$choice" == "cwd" || "$choice" == "." || "$choice" == "here" ]]; then
@@ -3581,7 +3594,7 @@ menu_prompt_target_pick() {
       return 0
     fi
 
-    warn "invalid choice: $choice (use 1-$n, add, cwd, rm, or q)"
+    warn "invalid choice: $choice (use 1-$n, add, cwd, check, rm, clean, or q)"
   done
 }
 
@@ -3687,18 +3700,30 @@ menu_draw() {
   term_reset_clear_flag
   term_smart_clear
   term_show_cursor
-  # Advisory only — fail-open; never blocks the prompt on network errors.
-  updates_ensure_checked 2>/dev/null || true
   render_menu "$(package_version)" "$TARGET"
 }
 
 # First-frame splash: clear + banner before any prompts.
+# Pass "updates" to put the last update-check line under the version.
 menu_splash() {
   local path_hint="${1:-.}"
+  local mode="${2:-}"
+  local status=""
   term_reset_clear_flag
   term_smart_clear
   term_show_cursor
-  render_banner "$(package_version)" "shared agent blueprints · install · sync" "$(term_home_path "$path_hint")"
+  if [[ "$mode" == "updates" ]]; then
+    updates_ensure_checked 2>/dev/null || true
+    if command -v updates_status_text >/dev/null 2>&1; then
+      status="$(updates_status_text 2>/dev/null || true)"
+    fi
+  fi
+  local meta="shared agent blueprints · install · sync"
+  # Dashboard / known-projects TUI: skip the static tagline.
+  if [[ "$mode" == "updates" ]]; then
+    meta=""
+  fi
+  render_banner "$(package_version)" "$meta" "$(term_home_path "$path_hint")" "$status"
 }
 
 cmd_menu() {
@@ -3715,7 +3740,7 @@ cmd_menu() {
     local choice=""
     if ! term_prompt_read ''; then
       # Esc from command menu → target picker
-      menu_splash "$(pwd)"
+      menu_splash "$(pwd)" updates
       menu_prompt_target change || true
       continue
     fi

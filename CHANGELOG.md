@@ -9,9 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Known-projects dashboard shows the last update-check sync and yellow `UPDATE AVAILABLE` panel; `check` forces a CLI and core pack refresh
+
 ### Changed
 
+- Known-projects dashboard puts the sync line under the CLI version and drops the repeated tagline and package version
+
 ### Fixed
+
+- `UPDATE AVAILABLE` panel counts sparkles as 2 columns so the top border matches the box width
 
 ## [1.7.0] - 2026-12-20
 
