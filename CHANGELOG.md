@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [1.7.1] - 2026-12-21
+
+### Highlights
+
+- Known-projects dashboard shows the last update-check sync and yellow `UPDATE AVAILABLE` panel
+- `check` forces a CLI and core pack refresh before a project is picked
+- Update panel border accounts for sparkles width
+
+### Added
+
 - Known-projects dashboard shows the last update-check sync and yellow `UPDATE AVAILABLE` panel; `check` forces a CLI and core pack refresh
 
 ### Changed
@@ -129,7 +143,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Harness skills, workflow, and TUI refinements for install/sync flows
 
-[Unreleased]: https://github.com/krerapus/agent-harness-blueprint/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/krerapus/agent-harness-blueprint/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/krerapus/agent-harness-blueprint/releases/tag/v1.7.1
 [1.7.0]: https://github.com/krerapus/agent-harness-blueprint/releases/tag/v1.7.0
 [1.6.0]: https://github.com/krerapus/agent-harness-blueprint/releases/tag/v1.6.0
 [1.5.0]: https://github.com/krerapus/agent-harness-blueprint/releases/tag/v1.5.0
